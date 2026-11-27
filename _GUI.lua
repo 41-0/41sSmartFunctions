@@ -269,6 +269,8 @@ AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_break()", "Stpos all (BUT CHANNELI
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_bandage()", "Highest bandage on smart target")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_healthPot()", "Drink highest health potion")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_manaPot()", "Drink highest mana potion")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_wizardOil()", "Highest wizard oil on weapon")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_manaOil()", "Highest mana oil on weapon")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_item('name')", "Uses the item by name.")
 
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_has1H()", "True if 1H equipped (Self Only)")

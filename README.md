@@ -219,6 +219,18 @@ Prioritizes using the best bandage in your inventory.
 - **Smart Target**: Follows Smart Targeting System.
 - **Priority**: Heavy Runecloth → Runecloth → Heavy Mageweave, etc.
 
+#### `fo_wizardOil()`
+
+Prioritizes using the best Wizard Oil in your inventory.
+
+- **Priority**: Brilliant → (normal) → Lesser → Minor
+
+#### `fo_manaOil()`
+
+Prioritizes using the best Mana Oil in your inventory.
+
+- **Priority**: Brilliant → Lesser → Minor
+
 ---
 
 ### 🚀 Advanced Usage & Macros
