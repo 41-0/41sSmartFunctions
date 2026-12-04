@@ -13,9 +13,11 @@ if fo_Settings == nil then fo_Settings = {} end
 -- ==========================================
 -- 2. Minimap Button
 -- ==========================================
-local MyBtn = CreateFrame("Button", "fo_MinimapButton", Minimap)
+local MyBtn = CreateFrame("Button", "fo_MinimapButton", UIParent)
 MyBtn:SetWidth(32); MyBtn:SetHeight(32); MyBtn:SetFrameStrata("HIGH")
-MyBtn:SetPoint("CENTER", Minimap, "CENTER")
+MyBtn:SetClampedToScreen(true)
+MyBtn:EnableMouse(true)
+MyBtn:RegisterForClicks("LeftButtonUp")
 
 local icon = MyBtn:CreateTexture(nil, "BORDER")
 icon:SetTexture("Interface\\Icons\\Spell_Nature_StoneSkinTotem")
@@ -25,29 +27,93 @@ local border = MyBtn:CreateTexture(nil, "OVERLAY")
 border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 border:SetWidth(52); border:SetHeight(52); border:SetPoint("TOPLEFT", MyBtn, "TOPLEFT")
 
--- Function to handle minimap button orbit
-local function UpdateButtonPosition(angle)
-    local centerX, centerY = Minimap:GetCenter()
-    local defaultAngle = math.rad(260)
-    local x = math.cos(angle or defaultAngle) * 80
-    local y = math.sin(angle or defaultAngle) * 80
-    MyBtn:ClearAllPoints()
-    MyBtn:SetPoint("CENTER", Minimap, "CENTER", x, y)
-    fo_Settings.angle = angle
+local function isBagged()
+    for _, name in ipairs(MBB_Buttons or {}) do
+        if name == "fo_MinimapButton" then return true end
+    end
+    return false
 end
 
--- Dragging logic for Minimap Button
+local registeredInclude
+local function registerWithButtonBag()
+    if type(MBB_Include) ~= "table" or registeredInclude == MBB_Include then return end
+    registeredInclude = MBB_Include
+    local included = false
+    for _, name in ipairs(MBB_Include) do
+        if name == "fo_MinimapButton" then included = true; break end
+    end
+    if not included then table.insert(MBB_Include, "fo_MinimapButton") end
+
+    if type(MBB_CallBack) == "table" and not MBB_CallBack.fo_MinimapButton then
+        MBB_CallBack.fo_MinimapButton = function()
+            -- Preserve MBB's Ctrl-right-click and keep left clicks on release for dragging.
+            MyBtn:RegisterForClicks("LeftButtonUp", "RightButtonDown")
+        end
+    end
+end
+
+local function relativeScale()
+    return MyBtn:GetEffectiveScale() / UIParent:GetEffectiveScale()
+end
+
+local function place()
+    if isBagged() then return end
+    local position = fo_Settings and fo_Settings.minimapPosition
+    MyBtn:SetParent(UIParent)
+    MyBtn:SetScale(1)
+    MyBtn:SetUserPlaced(false)
+    MyBtn:ClearAllPoints()
+    if type(position) == "table" and type(position.x) == "number" and type(position.y) == "number" then
+        local x,y=position.x,position.y
+        if position.space=="screenFraction" then
+            x=x*UIParent:GetWidth();y=y*UIParent:GetHeight()
+        end
+        MyBtn:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x,y)
+    else
+        MyBtn:SetPoint("TOP", Minimap, "BOTTOM", 0, -8)
+    end
+end
+
+local restoreAt
+local moving, offsetX, offsetY
+local suppressClick
+local function dragUpdate()
+    if not moving or isBagged() then return end
+    local x,y=GetCursorPosition()
+    local scale=UIParent:GetEffectiveScale()
+    fo_Settings.minimapPosition={
+        space="screenFraction",
+        x=(x/scale+offsetX-(UIParent:GetLeft() or 0))/UIParent:GetWidth(),
+        y=(y/scale+offsetY-(UIParent:GetBottom() or 0))/UIParent:GetHeight()
+    }
+    place()
+end
+local function stopDrag()
+    if not moving then return end
+    dragUpdate()
+    moving=nil
+    MyBtn:SetScript("OnUpdate",nil)
+    MyBtn:SetUserPlaced(false)
+end
 MyBtn:RegisterForDrag("LeftButton")
 MyBtn:SetMovable(true)
-MyBtn:SetScript("OnDragStart", function()
-    this:SetScript("OnUpdate", function()
-        local xpos, ypos = GetCursorPosition()
-        local scale = UIParent:GetEffectiveScale()
-        local centerX, centerY = Minimap:GetCenter()
-        UpdateButtonPosition(math.atan2((ypos / scale) - centerY, (xpos / scale) - centerX))
-    end)
+MyBtn:SetScript("OnDragStart",function()
+    if isBagged() then return end
+    GameTooltip:Hide()
+    local x,y=GetCursorPosition()
+    local cx,cy=MyBtn:GetCenter()
+    if not cx or not cy then return end
+    local scale=UIParent:GetEffectiveScale()
+    local ratio=relativeScale()
+    offsetX=cx*ratio-x/scale
+    offsetY=cy*ratio-y/scale
+    restoreAt=nil
+    moving=true;suppressClick=true
+    MyBtn:SetScript("OnUpdate",dragUpdate)
 end)
-MyBtn:SetScript("OnDragStop", function() this:SetScript("OnUpdate", nil) end)
+MyBtn:SetScript("OnDragStop",stopDrag)
+MyBtn:SetScript("OnHide",stopDrag)
+MyBtn:SetScript("OnMouseDown",function() suppressClick=nil end)
 
 -- ==========================================
 -- 3. Main Config Window
@@ -81,13 +147,15 @@ CloseBtn:SetPoint("TOPRIGHT", ConfigFrame, "TOPRIGHT", -5, -5)
 
 -- Toggle Window via Minimap Button
 MyBtn:SetScript("OnClick", function()
+    if suppressClick then suppressClick=nil;return end
+    if arg1 and arg1 ~= "LeftButton" then return end
     if ConfigFrame:IsVisible() then ConfigFrame:Hide() else ConfigFrame:Show() end
     PlaySound(ConfigFrame:IsVisible() and "igMainMenuOpen" or "igMainMenuClose")
 end)
 MyBtn:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_LEFT")
     GameTooltip:SetText("41's Smart Functions")
-    GameTooltip:AddLine("Click to open settings.", 1, 1, 1)
+    GameTooltip:AddLine(isBagged() and "Left-click: settings. Ctrl-right-click: unbag." or "Left-click: settings. Drag: move anywhere.", 1, 1, 1)
     GameTooltip:Show()
 end)
 MyBtn:SetScript("OnLeave", function()
@@ -269,8 +337,6 @@ AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_break()", "Stpos all (BUT CHANNELI
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_bandage()", "Highest bandage on smart target")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_healthPot()", "Drink highest health potion")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_manaPot()", "Drink highest mana potion")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_wizardOil()", "Highest wizard oil on weapon")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_manaOil()", "Highest mana oil on weapon")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_item('name')", "Uses the item by name.")
 
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_has1H()", "True if 1H equipped (Self Only)")
@@ -525,12 +591,22 @@ loader:SetScript("OnEvent", function()
     -- Sync UI state as a safety measure on login
     fo_SyncUI()
 
-    -- Update Minimap button after Minimap is ready
-    loader:SetScript("OnUpdate", function()
-        if Minimap:GetCenter() and Minimap:GetCenter() ~= 0 then
-            UpdateButtonPosition(fo_Settings.angle)
-            MyBtn:Show()
-            this:SetScript("OnUpdate", nil) -- Unregister OnUpdate to prevent redundant calls
-        end
-    end)
+    registerWithButtonBag()
+    place()
+end)
+
+MyBtn:RegisterEvent("ADDON_LOADED")
+MyBtn:SetScript("OnEvent",function() registerWithButtonBag() end)
+registerWithButtonBag()
+place()
+
+-- Reapply after login layout restoration, without taking ownership from MBB.
+local minimapRestoreFrame=CreateFrame("Frame")
+minimapRestoreFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+minimapRestoreFrame:SetScript("OnEvent",function() restoreAt=GetTime()+2 end)
+minimapRestoreFrame:SetScript("OnUpdate",function()
+    if restoreAt and GetTime()>=restoreAt then
+        restoreAt=nil
+        if not moving then place() end
+    end
 end)
