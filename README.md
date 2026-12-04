@@ -413,7 +413,7 @@ Unlike received-buff detection, the casting check uses your own Aura bar where a
 
 `fo_castSeal(name)` casts the requested Seal on yourself unless that same Seal is already active. A different active Seal is replaced. The short names are the same as for fo_isSealActive; crusader casts Seal of the Crusader. A missing or unsupported name does nothing. Casting uses fo_cast with the self flag.
 
-A missing aura or unit, or an unsupported name, returns `false`. Only buffs are scanned. Regular and Greater versions are distinguished by their exact English tooltip names rather than their shared icons. Other Blessings and Seals are not included.
+A missing aura or unit, or an unsupported name, returns false from the detection functions. Only buffs are scanned. Regular and Greater versions are distinguished by their exact English tooltip names rather than their shared icons. Other Blessings and Seals are not included.
 
 <BR><BR>
 
