@@ -82,14 +82,17 @@ end
 -- Compatibility with the lowercase spelling used in the request.
 fo_isSealactive = fo_isSealActive
 
--- Keep an existing Seal; cast the requested Seal only when none is active.
+-- Cast Seal without overwriting same seal;
 function fo_castSeal(name)
     name = normalizeName(name)
     if not name or not sealNames[name] then return end
-    if fo_isSealActive() then return end
+    if fo_isSealActive(name) then return end
 
     local spellName = "Seal of " .. name
-    if name == "crusader" then spellName = "Seal of the Crusader" end
+    if name == "crusader" then
+        spellName = "Seal of the Crusader"
+    end
+
     fo_cast(spellName, "s")
 end
 

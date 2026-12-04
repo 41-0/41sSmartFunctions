@@ -405,13 +405,13 @@ This checks the Aura received by the player, including Auras from other Paladins
 
 Unlike received-buff detection, the casting check uses your own Aura bar where available, so another Paladin's Aura does not prevent you from selecting yours. If the Aura is not exposed there, it falls back to received-buff detection. A missing or unsupported name does nothing.
 
-### Cast a Seal only when none is active
+### Cast a Seal unless the same Seal is already active
 
 ```lua
 /script fo_castSeal('light')
 ```
 
-`fo_castSeal(name)` casts the requested Seal on yourself only when none of the six listed Seals is active. An existing Seal is preserved, even if it differs from the requested one. The short names are the same as for `fo_isSealActive`; `crusader` casts **Seal of the Crusader**. A missing or unsupported name does nothing. Casting uses `fo_cast` with the self flag.
+`fo_castSeal(name)` casts the requested Seal on yourself unless that same Seal is already active. A different active Seal is replaced. The short names are the same as for fo_isSealActive; crusader casts Seal of the Crusader. A missing or unsupported name does nothing. Casting uses fo_cast with the self flag.
 
 A missing aura or unit, or an unsupported name, returns `false`. Only buffs are scanned. Regular and Greater versions are distinguished by their exact English tooltip names rather than their shared icons. Other Blessings and Seals are not included.
 
