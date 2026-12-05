@@ -1299,3 +1299,48 @@ function fo_petAttack()
     if hasPetTarget and fo_isBreakableCC("pettarget") then PetFollow() end
     return false
 end
+
+-- Cycle through learned gathering/treasure tracking spells.
+local fo_FindSpells = {
+    "Find Herbs", "Find Minerals", "Find Trees", "Find Treasure"
+}
+local fo_FindTextures = {
+    "inv_misc_flower_02", "spell_nature_earthquake",
+    "inv_tradeskillitem_03", "racial_dwarf_findtreasure"
+}
+
+function fo_toggleFind()
+    local known = {}
+    local i = 1
+    while true do
+        local name = GetSpellName(i, BOOKTYPE_SPELL)
+        if not name then break end
+        for j = 1, 4 do
+            if name == fo_FindSpells[j] then known[j] = true end
+        end
+        i = i + 1
+    end
+
+    local texture = GetTrackingTexture()
+    local current = 0
+    if texture then
+        texture = string.lower(texture)
+        for j = 1, 4 do
+            if known[j] and string.find(texture, fo_FindTextures[j], 1, true) then
+                current = j
+                break
+            end
+        end
+    end
+
+    for offset = 1, 4 do
+        local j = math.mod(current + offset - 1, 4) + 1
+        if known[j] then
+            -- Casting the only learned, already-active tracking would cancel it.
+            if j == current then return false end
+            CastSpellByName(fo_FindSpells[j])
+            return true
+        end
+    end
+    return false
+end

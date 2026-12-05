@@ -314,6 +314,14 @@ To keep you informed without cluttering your screen, the item system uses two ty
 
 ---
 
+## Cycle Find Tracking
+
+```lua
+/script fo_toggleFind()
+```
+
+Cycles through learned tracking spells in this order: **Find Herbs → Find Minerals → Find Trees → Find Treasure**, then back to the beginning. Unlearned spells are skipped. If no listed tracking is active, it starts with the first learned spell. The entire spellbook is checked, including entries beyond slot 60. If the only learned tracking is already active, it is preserved. Returns `true` when a cast is requested, otherwise `false`.
+
 <BR><BR>
 
 ## Druid Specific Features
