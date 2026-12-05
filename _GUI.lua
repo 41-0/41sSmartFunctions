@@ -384,6 +384,8 @@ AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startAttack()", "Spammable auto at
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startShoot()", "Shoots ALL ranged weapon")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startStealth()", "Spammable Stealth")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_petAttack()", "Pet attack: avoid breaking CC")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_petAutoCast('Growl', 'on')", "Pet autocast: on / off / toggle")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_toggleFind()", "Cycle learned Find tracking")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_break()", "Stpos all (BUT CHANNELING) action")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_food()", "Smart Eat")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_drink()", "Smart Drink")
@@ -405,8 +407,6 @@ AddApiAuto(GlobalPanel, "GLOBAL", "fo_isShooting()", "Returns true if shooting")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_isCasting()", "Returns true if Casting")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_isBreakableCC()", "Damage-breakable CC on target")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_dismount()", "Dismount (***May not work***)")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_toggleFind()", "Cycle learned Find tracking")
-
 
 
 
@@ -589,6 +589,8 @@ AddApiAuto(HunterPanel, "HUNTER", "fo_hunterPetFocus('>=50')", "True if your pet
 AddApiAuto(HunterPanel, "HUNTER", "fo_isAspectActive()", "Any listed Aspect on yourself")
 AddApiAuto(HunterPanel, "HUNTER", "fo_isAspectActive('hawk')", "Aspect of the Hawk on yourself")
 AddApiAuto(HunterPanel, "HUNTER", "/script fo_castAspect('cheetah')", "Activate Cheetah without toggling it off")
+AddApiAuto(HunterPanel, "HUNTER", "/script fo_petCallDismiss()", "Call pet if absent; dismiss if present")
+AddApiAuto(HunterPanel, "HUNTER", "/script fo_castMendPet()", "Mend Pet: choose rank by missing HP and urgency")
 
 -- ==========================================
 -- Paladin Tab

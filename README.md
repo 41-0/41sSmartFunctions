@@ -126,6 +126,8 @@ A non-toggling StartAttack function. It prevents the common Vanilla issue where 
 
 ### 2. Smart Ranged Combat (`fo_startShoot`)
 
+Hunters start **Auto Shot**. Repeated calls preserve an active Auto Shot. Auto-repeat start/stop events track shooting even without an action-bar button; active action-bar slots are also checked for Hunters after reload.
+
 A unified shooting function designed for servers with specific weapon skills (like "Shoot Bow", "Shoot Gun", etc.).
 
 - **Universal Support**: Automatically detects whether you should use `Shoot` (Wand), `Shoot Bow`, `Shoot Crossbow`, `Shoot Gun`, or `Throw`.
@@ -314,14 +316,6 @@ To keep you informed without cluttering your screen, the item system uses two ty
 
 ---
 
-## Cycle Find Tracking
-
-```lua
-/script fo_toggleFind()
-```
-
-Cycles through learned tracking spells in this order: **Find Herbs → Find Minerals → Find Trees → Find Treasure**, then back to the beginning. Unlearned spells are skipped. If no listed tracking is active, it starts with the first learned spell. The entire spellbook is checked, including entries beyond slot 60. If the only learned tracking is already active, it is preserved. Returns `true` when a cast is requested, otherwise `false`.
-
 <BR><BR>
 
 ## Druid Specific Features
@@ -388,6 +382,35 @@ All core features can be toggled via the In-game Configuration Panel.
 <BR><BR><BR>
 
 ## Hunter Specific Features
+
+### Call or Dismiss Pet (`fo_petCallDismiss`)
+
+```lua
+/script fo_petCallDismiss()
+```
+
+Casts **Call Pet** when no pet is present, or **Dismiss Pet** when a pet is present. Hunters only. This does not cast Revive Pet for a dead pet. Returns `true` when a cast is requested, or `false` for a non-Hunter; actual casting restrictions still apply.
+
+### Smart Mend Pet (`fo_castMendPet`)
+
+```lua
+/script fo_castMendPet()
+```
+
+Chooses the lowest learned rank whose full-channel healing meets the target below, or the highest learned rank if none is sufficient.
+
+| Missing pet HP | Healing target |
+| --- | --- |
+| Below 25% | Missing HP × 1.3 |
+| 25% to below 50% | Missing HP × 1.5 |
+| 50% to below 70% | Missing HP × 2.0 |
+| 70% or more | Highest learned rank |
+
+English spellbook tooltips are read on each eligible call, including Improved Mend Pet's displayed healing bonus, without a separate talent multiplier. Supports healing totals over a duration and per-tick healing with an explicit channel duration. An unreadable rank falls back to the highest learned rank. Estimates assume a complete channel and do not predict future damage or other healing.
+
+At full pet health, casts the lowest learned rank only when **Improved Mend Pet** has at least one talent point, allowing manual attempts to remove debuffs. Debuff presence is not checked. Without that talent, full-health pets are not healed. Talent ranks are checked when needed, so respecs require no reload.
+
+Does nothing for non-Hunters, missing/dead pets, or while casting/channeling. Requests are throttled for 0.75 seconds. Channel protection uses Vanilla channel events. Returns `true` when a cast is requested, otherwise `false`; mana, range and other server restrictions may still prevent the cast.
 
 ### Pet Focus (`fo_hunterPetFocus`)
 
@@ -770,3 +793,23 @@ fo_playerInCombat()     -- Always self
 <BR><BR>
 
 Self Cast, class options and Food/Drink preferences are independent per character, stored under realm and character names in the account-level `fo_CharacterSettings` table. Existing account settings are copied on each character's first load. The preceding per-character Food/Drink settings are imported once and cleared; their SavedVariablesPerCharacter declaration remains only for reading that older data. Launcher position remains account-wide in `fo_Settings`.
+
+
+## Cycle Find Tracking
+
+```lua
+/script fo_toggleFind()
+```
+
+Cycles through learned tracking spells in this order: **Find Herbs → Find Minerals → Find Trees → Find Treasure**, then back to the beginning. Unlearned spells are skipped. If no listed tracking is active, it starts with the first learned spell. The entire spellbook is checked, including entries beyond slot 60. If the only learned tracking is already active, it is preserved. Returns `true` when a cast is requested, otherwise `false`.
+
+
+## Pet Autocast
+
+```lua
+/script fo_petAutoCast('Growl', 'on')
+/script fo_petAutoCast('Growl', 'off')
+/script fo_petAutoCast('Growl', 'toggle')
+```
+
+`fo_petAutoCast(spellName, mode)` controls an autocast-capable spell on the pet action bar. Spell names match exactly, including case. The required mode is `on`, `off`, or `toggle`. Repeating `on` or `off` preserves the requested state; `toggle` reverses it each time. Returns `true` when a matching autocast-capable action is found, including when already in the requested state. Returns `false` for an invalid mode or when no matching action is found. The spell must be placed on the pet action bar.

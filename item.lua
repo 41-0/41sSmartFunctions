@@ -429,6 +429,12 @@ function fo_startShoot()
         return
     end
 
+    local _, class = UnitClass("player")
+    if class == "HUNTER" then
+        CastSpellByName("Auto Shot")
+        return
+    end
+
     -- Check if scan finds anything
     local found = false
     local weapons = {

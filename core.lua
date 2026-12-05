@@ -884,6 +884,17 @@ end
 
 -- Main function to check if Auto-Shoot/Wand is active (Cache-based)
 function fo_isShooting()
+    if fo_autoRepeatActive then return true end
+
+    -- Also detect active Hunter Auto Shot after reload, before a start event.
+    local _, class = UnitClass("player")
+    if class == "HUNTER" then
+        for slot = 1, 120 do
+            local active = IsAutoRepeatAction(slot)
+            if active == 1 or active == true then return true end
+        end
+    end
+
     if fo_shootSlot then
         if IsAutoRepeatAction(fo_shootSlot) then
             return true
@@ -945,6 +956,8 @@ end
 local FO_EVENT_HANDLER = CreateFrame("Frame")
 
 -- [1] Utility Events
+FO_EVENT_HANDLER:RegisterEvent("START_AUTOREPEAT_SPELL")
+FO_EVENT_HANDLER:RegisterEvent("STOP_AUTOREPEAT_SPELL")
 FO_EVENT_HANDLER:RegisterEvent("VARIABLES_LOADED")
 FO_EVENT_HANDLER:RegisterEvent("PLAYER_ENTERING_WORLD")
 FO_EVENT_HANDLER:RegisterEvent("UNIT_INVENTORY_CHANGED")
@@ -961,6 +974,13 @@ FO_EVENT_HANDLER:SetScript("OnEvent", function()
     -- DEFAULT_CHAT_FRAME:AddMessage("DEBUG: Event received: " .. tostring(event))
 
     local event = event
+    if event == "START_AUTOREPEAT_SPELL" then
+        fo_autoRepeatActive = true
+        return
+    elseif event == "STOP_AUTOREPEAT_SPELL" then
+        fo_autoRepeatActive = false
+        return
+    end
     -- CASE 1: Settings Initialization
     if event == "VARIABLES_LOADED" then
         fo_Settings = fo_Settings or {}
@@ -1342,5 +1362,29 @@ function fo_toggleFind()
             return true
         end
     end
+    return false
+end
+
+function fo_petAutoCast(spellName, mode)
+    if mode ~= "on" and mode ~= "off" and mode ~= "toggle" then
+        return false
+    end
+
+    for slot = 1, NUM_PET_ACTION_SLOTS or 10 do
+        local name, rank, texture, isToken, isActive, allowed, enabled =
+            GetPetActionInfo(slot)
+
+        if name == spellName and not isToken
+            and (allowed == 1 or allowed == true) then
+            local isEnabled = enabled == 1 or enabled == true
+
+            if mode == "toggle" or isEnabled ~= (mode == "on") then
+                TogglePetAutocast(slot)
+            end
+
+            return true
+        end
+    end
+
     return false
 end
