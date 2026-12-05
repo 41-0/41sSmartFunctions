@@ -948,3 +948,24 @@ FO_EVENT_HANDLER:SetScript("OnEvent", function()
     end
 
 end)
+
+-- Report the client dependency once per login/reload, after addon loading.
+local fo_LoadNotice = CreateFrame("Frame")
+fo_LoadNotice:RegisterEvent("PLAYER_LOGIN")
+fo_LoadNotice:SetScript("OnEvent", function()
+    fo_LoadNotice:UnregisterEvent("PLAYER_LOGIN")
+    local version = getglobal("SUPERWOW_VERSION")
+    local detected = (type(version) == "string" and version ~= "")
+        or (type(version) == "number" and version > 0)
+        or type(getglobal("SetAutoloot")) == "function"
+
+    if detected then
+        DEFAULT_CHAT_FRAME:AddMessage(
+            "|cff66ff6641's Smart Functions loaded. SuperWoW: Detected|r"
+        )
+    else
+        DEFAULT_CHAT_FRAME:AddMessage(
+            "|cffff333341's Smart Functions: SuperWoW not detected! Most features will not work. Please install and enable SuperWoW.|r"
+        )
+    end
+end)
