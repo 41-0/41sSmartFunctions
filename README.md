@@ -7,6 +7,13 @@
 > This AddOn is compatible with the English Client ONLY. Spell names and aura checks are hardcoded in English.<BR>
 <BR>
 
+# Installation
+
+1. Download this repository.
+2. Move the `41sFunctions` folder into your `Interface/AddOns/` directory.
+3. Restart World of Warcraft.
+
+
 ## Table of Contents
 
 1. [Quick Start Examples](#quick-start-examples)
@@ -142,7 +149,21 @@ A fail-safe stealth function that ensures you enter shadows without the risk of 
 
 <BR>
 
-### 4. `fo_break()`
+### 4. Pet attack with CC protection
+
+```lua
+/script fo_petAttack()
+```
+
+Attacks your current hostile living target only when it has no recognized damage-breakable CC. Repeated commands to the same pet target are skipped. If the pet's existing target has such CC and no safe retargeting command is sent, PetFollow is issued. Works with Hunter and Warlock pets. Returns true only when PetAttack is issued.
+
+`fo_isBreakableCC()` checks your target; `fo_isBreakableCC('pettarget')` or another explicit unit checks that unit. Only debuffs are scanned by exact English names: Polymorph (including pig/turtle names), Hibernate, Sleep, Shackle Undead, Sap, Seduction, Scatter Shot and Freezing Trap. Wyvern Sting also requires sleep/asleep in its tooltip description to distinguish its damage phase. Unknown/custom CC names need additional support. Roots, stuns and fear are not included.
+
+Protection is checked when the function runs; it is not an automatic background pet controller and cannot cancel an attack already in flight.
+
+<BR>
+
+### 5. `fo_break()`
 
 Stops your casting (not channeling), auto attack, shoot.
 
@@ -218,6 +239,41 @@ Prioritizes using the best bandage in your inventory.
 
 - **Smart Target**: Follows Smart Targeting System.
 - **Priority**: Heavy Runecloth → Runecloth → Heavy Mageweave, etc.
+
+## Automatic Food and Drink
+
+```lua
+/script fo_food()
+/script fo_drink()
+```
+
+Selects one usable bag item by the current HP or mana deficit. English tooltips are read and cached, so Turtle/Octo items do not need a complete name list. Fixed totals, percentage totals over a duration, and explicit percentage/fixed recovery intervals are compared using the current maximum resource. An ambiguous description such as `3% for 24sec` without an explicit interval or total-duration wording is skipped.
+
+The Global settings area has separate Food (HP) and Drink (Mana) sliders. Both default to 3 (Balanced). Levels 1–5 allow up to 60 / 30 / 15 / 5 / 0 additional seconds compared with the fastest eligible item, choosing the smallest sufficient recovery amount within that limit to preserve stronger items. If none can cover the deficit with one item, the highest total recovery is selected. This is conservation of recovery strength, not vendor price. Estimates exclude natural regeneration and unknown server tick offsets.
+
+- **Always prioritize conjured food / drink** (default on): choose among usable conjured items first, even if ordinary items are stronger.
+- **Do not use buff food / drink** (default on): exclude items whose Use description contains recognized additional-buff wording. This exclusion takes precedence over conjured preference.
+
+Dual-resource items use HP settings for `fo_food()` and mana settings for `fo_drink()`. No item is used when the relevant resource is full, in combat, dead/ghost, or when the matching Food/Drink/Refreshment buff is detected. Repeated calls are throttled. `fo_drink()` requires the active resource to be mana; it does not cancel shapeshift forms. Both functions return true when an item-use request is issued and false when nothing is selected; true does not confirm the server accepted the use. Normal movement, form, zone and other client restrictions still apply.
+
+To inspect selection without consuming anything:
+
+```lua
+/script fo_recoveryDebug('food')
+/script fo_recoveryDebug('drink')
+```
+
+The diagnostic prints the selected item and estimated recovery, plus ambiguous seated recovery descriptions. Unrecognized tooltip formats and extra-buff wording may need additional patterns; this is not a guarantee of recognition for every custom item. Tooltip metadata is cached until reload.
+
+
+### Explicit food/drink priorities
+
+```lua
+/script fo_food('Food One', 'Food Two')
+/script fo_drink('Drink One', 'Drink Two')
+```
+
+Names match exactly, ignoring case. There is no fixed argument limit; empty/non-string arguments are ignored and duplicate names retain their first priority. All names are checked in one bag walk. The first available unlocked, off-cooldown requested item without a red tooltip restriction is used. If none is available, normal automatic selection applies. Explicit names override conjured preference, buff-food exclusion and automatic tooltip classification, so only name items you intend to consume. Full-resource, combat, dead/ghost, active Food/Drink and repeated-use guards remain in effect. Actual server/client use restrictions can still reject an item; this does not trigger another use in the same call.
 
 ---
 
@@ -705,10 +761,4 @@ fo_playerInCombat()     -- Always self
 
 <BR><BR>
 
-# Installation
-
-1. Download this repository.
-2. Move the `41sFunctions` folder into your `Interface/AddOns/` directory.
-3. Restart World of Warcraft.
-
----
+Self Cast, class options and Food/Drink preferences are independent per character, stored under realm and character names in the account-level `fo_CharacterSettings` table. Existing account settings are copied on each character's first load. The preceding per-character Food/Drink settings are imported once and cleared; their SavedVariablesPerCharacter declaration remains only for reading that older data. Launcher position remains account-wide in `fo_Settings`.

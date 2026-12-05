@@ -3,6 +3,52 @@
 -- ==========================================================
 fo_Settings = fo_Settings or {}
 
+-- Character preferences live inside one account-level SavedVariables table.
+local fo_CurrentProfile
+local function fo_copySetting(value)
+    if type(value) ~= "table" then return value end
+    local result = {}
+    for key, item in pairs(value) do result[key] = fo_copySetting(item) end
+    return result
+end
+function fo_GetSettings()
+    return fo_CurrentProfile or fo_Settings or {}
+end
+function fo_GetRecoverySettings() return fo_GetSettings() end
+local function fo_InitializeCharacterSettings()
+    local realm = GetRealmName()
+    local name = UnitName("player")
+    if not realm or realm == "" or not name or name == "" or name == "Unknown"
+        or name == UNKNOWNOBJECT then return end
+    if type(fo_CharacterSettings) ~= "table" then fo_CharacterSettings = {} end
+    if type(fo_CharacterSettings[realm]) ~= "table" then fo_CharacterSettings[realm] = {} end
+    local profile = fo_CharacterSettings[realm][name]
+    local fresh = type(profile) ~= "table"
+    if fresh then profile = {}; fo_CharacterSettings[realm][name] = profile end
+    local defaults = fo_copySetting(fo_DefaultSettings or {})
+    defaults.foodPriority = 3; defaults.drinkPriority = 3
+    defaults.recoveryPreferConjured = true; defaults.recoveryAvoidBuffFood = true
+    for key, default in pairs(defaults) do
+        if profile[key] == nil then
+            local value
+            if fresh and fo_Settings then value = fo_Settings[key] end
+            if value == nil then value = default end
+            profile[key] = fo_copySetting(value)
+        end
+    end
+    -- Import the preceding release's per-character recovery table once.
+    if not profile.recoveryMigrated then
+        if type(fo_RecoverySettings) == "table" then
+            for _, key in ipairs({"foodPriority", "drinkPriority", "recoveryPreferConjured", "recoveryAvoidBuffFood"}) do
+                if fo_RecoverySettings[key] ~= nil then profile[key] = fo_RecoverySettings[key] end
+            end
+        end
+        profile.recoveryMigrated = true
+    end
+    fo_RecoverySettings = nil -- read compatibility only; do not keep character-folder preferences.
+    fo_CurrentProfile = profile
+end
+
 -- Safety limit for spellbook scans.
 -- Shared with druid.lua, which is loaded after core.lua.
 FO_MAX_SPELLBOOK_SLOTS = 1024
@@ -200,7 +246,7 @@ local function _GetSmartTarget(spellName, ...)
     if flags.isDisableSelf then return nil end
 
     -- Final fallback to player if enabled in settings
-    if fo_Settings and fo_Settings.selfCastEnabled then
+    if fo_GetSettings().selfCastEnabled then
         return "player"
     end
 
@@ -918,20 +964,7 @@ FO_EVENT_HANDLER:SetScript("OnEvent", function()
     -- CASE 1: Settings Initialization
     if event == "VARIABLES_LOADED" then
         fo_Settings = fo_Settings or {}
-        if fo_DefaultSettings then
-            for key, value in pairs(fo_DefaultSettings) do
-                if type(value) == "table" then
-                    fo_Settings[key] = fo_Settings[key] or {}
-                    for subKey, subValue in pairs(value) do
-                        if fo_Settings[key][subKey] == nil then
-                            fo_Settings[key][subKey] = subValue
-                        end
-                    end
-                elseif fo_Settings[key] == nil then
-                    fo_Settings[key] = value
-                end
-            end
-        end
+        fo_InitializeCharacterSettings()
         return
     end
 
@@ -940,6 +973,7 @@ FO_EVENT_HANDLER:SetScript("OnEvent", function()
     -- Intentionally disabled for stability.
     -- if event == "ACTIONBAR_SLOT_CHANGED" or event == "UNIT_INVENTORY_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
     if event == "UNIT_INVENTORY_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
+        if event == "PLAYER_ENTERING_WORLD" then fo_InitializeCharacterSettings() end
         if event == "UNIT_INVENTORY_CHANGED" and arg1 ~= "player" then
             return
         end
@@ -969,3 +1003,299 @@ fo_LoadNotice:SetScript("OnEvent", function()
         )
     end
 end)
+
+
+-- Food/drink selection: English tooltip effects, no fixed item catalogue.
+local fo_RecoveryCache = {}
+local fo_RecoveryScanner
+local fo_LastRecoveryUse = -10
+local function fo_recoveryTrue(value) return value == true or value == 1 end
+local function fo_recoveryNumber(text)
+    return tonumber((string.gsub(text or "", ",", "")))
+end
+local function fo_parseRecovery(lines)
+    local text = string.lower(table.concat(lines, " "))
+    text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
+    text = string.gsub(text, "|r", "")
+    text = string.gsub(text, "%s+", " ")
+    text = string.gsub(text, "hit points", "health")
+    local _, useEnd = string.find(text, "use:%s*")
+    if not useEnd then return nil, "No Use effect" end
+    local effect = string.sub(text, useEnd + 1)
+    if not string.find(effect, "must remain seated", 1, true)
+        and not string.find(effect, "must be seated", 1, true) then
+        return nil, "No seated recovery effect"
+    end
+    if not string.find(effect, "restor") and not string.find(effect, "regenerat") then
+        return nil, "Unrecognized recovery effect"
+    end
+    local result = {conjured = string.find(text, "conjured", 1, true) ~= nil}
+    local _, _, level = string.find(text, "requires level (%d+)")
+    result.level = tonumber(level) or 1
+    result.buff = false
+    for _, word in ipairs({"well fed", "stamina", "spirit", "strength", "agility", "intellect", "attack power", "spell power", "increases", "improves", "grants", "bonus"}) do
+        if string.find(effect, word, 1, true) then result.buff = true end
+    end
+    for _, resource in ipairs({"health", "mana"}) do
+        local first, last = string.find(effect, resource, 1, true)
+        if first then
+            local prefix = string.sub(effect, 1, first - 1)
+            local amount, percent
+            -- The nearest preceding quantity supports a shared 'health and mana' amount.
+            for value, mark in string.gfind(prefix, "([%d,]+%.?%d*)%s*(%%?)") do
+                amount = fo_recoveryNumber(value); percent = mark == "%"
+            end
+            local tail = string.sub(effect, last + 1)
+            local _, _, duration = string.find(tail, "over%s+([%d%.]+)%s*sec")
+            local total = duration ~= nil
+            if not duration then _, _, duration = string.find(tail, "for%s+([%d%.]+)%s*sec") end
+            local _, _, interval = string.find(effect, "every%s+([%d%.]+)%s*sec")
+            if string.find(effect, "per second", 1, true) or string.find(effect, "each second", 1, true)
+                or string.find(effect, "per sec", 1, true) then interval = "1" end
+            -- Also accept '5% per second ... health ... for 20 sec'.
+            if not duration then
+                _, _, duration = string.find(effect, "for%s+([%d%.]+)%s*sec")
+            end
+            duration = tonumber(duration); interval = tonumber(interval)
+            if amount and amount > 0 and duration and duration > 0
+                and (interval or total) and (not interval or interval > 0) then
+                result[resource] = {amount = amount, percent = percent,
+                    duration = duration, interval = interval}
+            end
+        end
+    end
+    if not result.health and not result.mana then return nil, "Ambiguous amount or timing" end
+    return result
+end
+
+local function fo_recoveryInfo(bag, slot, link)
+    if fo_RecoveryCache[link] then return fo_RecoveryCache[link] end
+    if not fo_RecoveryScanner then
+        fo_RecoveryScanner = CreateFrame("GameTooltip", "FoRecoveryScanner", UIParent, "GameTooltipTemplate")
+    end
+    local scanner = fo_RecoveryScanner
+    scanner:SetOwner(UIParent, "ANCHOR_NONE"); scanner:ClearLines()
+    scanner:SetBagItem(bag, slot)
+    local lines = {}
+    for i = 1, scanner:NumLines() do
+        local font = getglobal("FoRecoveryScannerTextLeft" .. i)
+        local text = font and font:GetText()
+        if text then table.insert(lines, text) end
+    end
+    scanner:Hide()
+    if table.getn(lines) < 2 then return nil end -- Retry uncached tooltips later.
+    local info, reason = fo_parseRecovery(lines)
+    info = info or {reason = reason}
+    fo_RecoveryCache[link] = info
+    return info
+end
+
+local function fo_recoveryRequestedNames(names)
+    local ranks = {}
+    if type(names) ~= "table" then return ranks end
+    for i = 1, names.n or table.getn(names) do
+        if type(names[i]) == "string" and names[i] ~= "" then
+            local name = string.lower(names[i])
+            if not ranks[name] then ranks[name] = i end
+        end
+    end
+    return ranks
+end
+local function fo_recoveryExplicitUsable(bag, slot)
+    if not fo_RecoveryScanner then
+        fo_RecoveryScanner = CreateFrame("GameTooltip", "FoRecoveryScanner", UIParent, "GameTooltipTemplate")
+    end
+    local scanner = fo_RecoveryScanner
+    scanner:SetOwner(UIParent, "ANCHOR_NONE"); scanner:ClearLines(); scanner:SetBagItem(bag, slot)
+    local usable = scanner:NumLines() > 1
+    for i = 1, scanner:NumLines() do
+        local font = getglobal("FoRecoveryScannerTextLeft" .. i)
+        local text = font and font:GetText()
+        if text then
+            local _, _, level = string.find(string.lower(text), "requires level (%d+)")
+            if level and tonumber(level) > UnitLevel("player") then usable = false end
+            if font.GetTextColor then
+                local r, g, b = font:GetTextColor()
+                if r and g and b and r > 0.8 and g < 0.3 and b < 0.3 then usable = false end
+            end
+        end
+    end
+    scanner:Hide()
+    return usable
+end
+
+local function fo_useRecovery(resource, diagnose, requested)
+    local maximum, current
+    if resource == "health" then maximum = UnitHealthMax("player"); current = UnitHealth("player")
+    else
+        if UnitPowerType("player") ~= 0 then return false end
+        maximum = UnitManaMax("player"); current = UnitMana("player")
+    end
+    local missing = maximum - current
+    if maximum <= 0 or missing <= 0 then return false end
+    if fo_recoveryTrue(UnitIsDeadOrGhost("player")) or fo_recoveryTrue(UnitAffectingCombat("player")) then return false end
+    if not diagnose and GetTime() - fo_LastRecoveryUse < 0.75 then return false end
+    -- Do not consume another item while the requested recovery is already active.
+    for i = 0, 63 do
+        local id = GetPlayerBuff(i, "HELPFUL")
+        if not id or id == -1 then break end
+        if not fo_RecoveryScanner then
+            fo_RecoveryScanner = CreateFrame("GameTooltip", "FoRecoveryScanner", UIParent, "GameTooltipTemplate")
+        end
+        fo_RecoveryScanner:SetOwner(UIParent, "ANCHOR_NONE")
+        fo_RecoveryScanner:ClearLines(); fo_RecoveryScanner:SetPlayerBuff(id)
+        local font = getglobal("FoRecoveryScannerTextLeft1")
+        local name = string.lower(font and font:GetText() or "")
+        fo_RecoveryScanner:Hide()
+        if name == "refreshment" or (resource == "health" and name == "food")
+            or (resource == "mana" and name == "drink") then return false end
+    end
+    local candidates, available = {}, {}
+    local ranks = fo_recoveryRequestedNames(requested)
+    local explicit
+    -- One bag walk for all names, preserving the caller's order.
+    for bag = 0, 4 do
+        for slot = 1, GetContainerNumSlots(bag) do
+            local link = GetContainerItemLink(bag, slot)
+            if link then
+                local texture, count, locked = GetContainerItemInfo(bag, slot)
+                local start, duration, enabled = GetContainerItemCooldown(bag, slot)
+                if not fo_recoveryTrue(locked) and enabled ~= 0 and (not count or count > 0)
+                    and (not duration or duration == 0 or (start or 0) + duration <= GetTime()) then
+                    table.insert(available, {bag=bag, slot=slot, link=link})
+                    local _, _, name = string.find(link, "|h%[(.-)%]|h")
+                    if not name then name = GetItemInfo(link) end
+                    local rank = name and ranks[string.lower(name)]
+                    if rank and (not explicit or rank < explicit.rank)
+                        and fo_recoveryExplicitUsable(bag, slot) then
+                        explicit = {bag=bag, slot=slot, link=link, rank=rank}
+                    end
+                end
+            end
+        end
+    end
+    if explicit then
+        if diagnose then DEFAULT_CHAT_FRAME:AddMessage(explicit.link .. ": explicit priority " .. explicit.rank)
+        else
+            fo_LastRecoveryUse = GetTime()
+            UseContainerItem(explicit.bag, explicit.slot)
+        end
+        return true
+    end
+    -- Only parse recovery effects when no requested item can be used.
+    for _, item in ipairs(available) do
+        local info = fo_recoveryInfo(item.bag, item.slot, item.link)
+        local effect = info and info[resource]
+        if diagnose and info and info.reason == "Ambiguous amount or timing" then
+            DEFAULT_CHAT_FRAME:AddMessage(item.link .. ": " .. info.reason)
+        end
+        if effect and info.level <= UnitLevel("player")
+            and not (fo_GetRecoverySettings().recoveryAvoidBuffFood ~= false and info.buff) then
+            local amount = effect.amount
+            if effect.percent then amount = maximum * amount / 100 end
+            local ticks = effect.interval and math.floor(effect.duration / effect.interval) or 1
+            local total = amount * ticks
+            local seconds = effect.interval and math.ceil(missing / amount) * effect.interval
+                or missing / amount * effect.duration
+            if total > 0 then table.insert(candidates, {bag=item.bag, slot=item.slot, link=item.link,
+                total=total, seconds=seconds, conjured=info.conjured}) end
+        end
+    end
+    local prefer = fo_GetRecoverySettings().recoveryPreferConjured ~= false
+    local hasConjured = false
+    for _, item in ipairs(candidates) do if item.conjured then hasConjured = true end end
+    local eligible, adequate = {}, false
+    for _, item in ipairs(candidates) do
+        if not prefer or not hasConjured or item.conjured then
+            table.insert(eligible, item)
+            if item.total >= missing then adequate = true end
+        end
+    end
+    local best, fastest
+    for _, item in ipairs(eligible) do
+        if not adequate or item.total >= missing then
+            if not fastest or item.seconds < fastest then fastest = item.seconds end
+        end
+    end
+    if not fastest then return false end
+    local key = resource == "health" and "foodPriority" or "drinkPriority"
+    local priority = math.max(1, math.min(5, math.floor(tonumber(fo_GetRecoverySettings()[key]) or 3)))
+    -- Upper tiers of conservation accept a longer wait in exchange for smaller items.
+    local tolerances = {60, 30, 15, 5, 0}
+    local tolerance = tolerances[priority]
+    for _, item in ipairs(eligible) do
+        if adequate and item.total >= missing and item.seconds <= fastest + tolerance then
+            if not best or item.total < best.total
+                or (item.total == best.total and item.seconds < best.seconds) then best = item end
+        elseif not adequate then
+            if not best or item.total > best.total
+                or (item.total == best.total and item.seconds < best.seconds) then best = item end
+        end
+    end
+    if not best then return false end
+    if diagnose then
+        DEFAULT_CHAT_FRAME:AddMessage(best.link .. ": " .. math.floor(best.total) .. " " .. resource
+            .. ", estimated " .. string.format("%.1f", best.seconds) .. " sec to recover deficit")
+        return true
+    end
+    fo_LastRecoveryUse = GetTime()
+    UseContainerItem(best.bag, best.slot)
+    return true
+end
+-- Lua 5.0 provides varargs in the implicit local arg table (including arg.n).
+function fo_food(...) return fo_useRecovery("health", false, arg) end
+function fo_drink(...) return fo_useRecovery("mana", false, arg) end
+function fo_recoveryDebug(kind) return fo_useRecovery(kind == "drink" and "mana" or "health", true) end
+
+-- Damage-breakable crowd control only; roots, stuns and fear are not included.
+local fo_BreakableCCNames = {
+    ["polymorph"]=true, ["polymorph: pig"]=true, ["polymorph: turtle"]=true,
+    ["hibernate"]=true, ["sleep"]=true, ["shackle undead"]=true,
+    ["sap"]=true, ["seduction"]=true, ["scatter shot"]=true,
+    ["freezing trap"]=true, ["freezing trap effect"]=true
+}
+local function fo_ccTrue(value) return value == true or value == 1 end
+function fo_isBreakableCC(unit)
+    unit = unit or "target"
+    if not fo_ccTrue(UnitExists(unit)) then return false end
+    for i = 1, FO_MAX_UNIT_AURAS do
+        local texture = UnitDebuff(unit, i)
+        if not texture then break end
+        local found = fo_scan(function(scanner)
+            scanner:SetUnitDebuff(unit, i)
+        end, function(scanner)
+            local font = getglobal("FoAuraScannerTextLeft1")
+            local name = font and font:GetText()
+            name = name and string.lower(name)
+            if name and fo_BreakableCCNames[name] then return true end
+            -- Wyvern Sting's damage phase shares its name/icon with sleep.
+            if name == "wyvern sting" then
+                for line = 2, scanner:NumLines() do
+                    local text = getglobal("FoAuraScannerTextLeft" .. line)
+                    text = text and text:GetText()
+                    text = text and string.lower(text)
+                    if text and (string.find(text, "asleep", 1, true)
+                        or string.find(text, "sleep", 1, true)) then return true end
+                end
+            end
+            return false
+        end)
+        if found then return true end
+    end
+    return false
+end
+
+function fo_petAttack()
+    if not fo_ccTrue(UnitExists("pet")) or UnitHealth("pet") <= 0 then return false end
+    local hasPetTarget = fo_ccTrue(UnitExists("pettarget"))
+    if fo_ccTrue(UnitExists("target")) and fo_ccTrue(UnitCanAttack("player", "target"))
+        and not fo_ccTrue(UnitIsDeadOrGhost("target"))
+        and not fo_isBreakableCC("target") then
+        if not hasPetTarget or not fo_ccTrue(UnitIsUnit("pettarget", "target")) then
+            PetAttack()
+            return true
+        end
+    end
+    if hasPetTarget and fo_isBreakableCC("pettarget") then PetFollow() end
+    return false
+end

@@ -347,7 +347,7 @@ function fo_druidFilter(spellName)
     -- or API state inconsistencies.
     local status, result = pcall(function()
         -- Guard: Ensure settings are loaded
-        if not fo_Settings then return true end
+        if not fo_GetSettings() then return true end
 
         -- Normalize input to lowercase
         local name = string.lower(spellName)
@@ -361,8 +361,8 @@ function fo_druidFilter(spellName)
         end
 
         -- [PRE-STEP] Frenzied Regeneration Safety Check
-        if fo_isFrenziedRegen() and fo_Settings.rageSpells and fo_Settings.rageSpells[baseName] then
-            local threshold = fo_Settings.frenziedRegenThreshold or 0
+        if fo_isFrenziedRegen() and fo_GetSettings().rageSpells and fo_GetSettings().rageSpells[baseName] then
+            local threshold = fo_GetSettings().frenziedRegenThreshold or 0
             local condition = string.format("p<%d", threshold)
             if fo_RS(condition, 's') then
                 local now = GetTime()
@@ -377,13 +377,13 @@ function fo_druidFilter(spellName)
         -- [STEP 1] Determine Form Lock Status
         local isFormLocked = false
         if fo_isBear() then
-            isFormLocked = fo_Settings.lockBearForm
+            isFormLocked = fo_GetSettings().lockBearForm
         elseif fo_isCat() then
-            isFormLocked = fo_Settings.lockCatForm
+            isFormLocked = fo_GetSettings().lockCatForm
         elseif fo_isMoonkin() then
-            isFormLocked = fo_Settings.lockMoonkinForm
+            isFormLocked = fo_GetSettings().lockMoonkinForm
         elseif fo_isTree() then
-            isFormLocked = fo_Settings.lockTreeForm
+            isFormLocked = fo_GetSettings().lockTreeForm
         end
 
         local isShapeshift = (baseName == "bear form") or (baseName == "dire bear form") or
@@ -412,9 +412,9 @@ function fo_druidFilter(spellName)
 
             if isCorrectForm then return true end
 
-            if fo_Settings.autoShapeshift and not isFormLocked then
+            if fo_GetSettings().autoShapeshift and not isFormLocked then
                 if reqForms[2] then
-                    if fo_Settings.prioritizeBear then
+                    if fo_GetSettings().prioritizeBear then
                         fo_castBearForm()
                     else
                         fo_castCatForm()
@@ -448,7 +448,7 @@ function fo_druidFilter(spellName)
             local isAllowed = (math.mod(math.floor(allowedMask / currentFlag), 2) == 1)
             if isAllowed then return true end
 
-            if not isFormLocked and fo_Settings.autoCancelForm then
+            if not isFormLocked and fo_GetSettings().autoCancelForm then
                 fo_cancelForm()
             end
             return false

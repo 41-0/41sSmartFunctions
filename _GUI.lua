@@ -302,8 +302,8 @@ AddPanelDescription(GlobalPanel,
 local G_SelfCast_CB = CreateFrame("CheckButton", "fo_CB_Global_SelfCast", GlobalPanel, "UICheckButtonTemplate")
 G_SelfCast_CB:SetPoint("TOPLEFT", GlobalPanel, "TOPLEFT", 20, -70)
 _G[G_SelfCast_CB:GetName() .. "Text"]:SetText("Enable Self Cast")
-G_SelfCast_CB:SetChecked(fo_Settings.selfCastEnabled)
-G_SelfCast_CB:SetScript("OnClick", function() fo_Settings.selfCastEnabled = this:GetChecked() and true or false end)
+G_SelfCast_CB:SetChecked(fo_GetSettings().selfCastEnabled)
+G_SelfCast_CB:SetScript("OnClick", function() fo_GetSettings().selfCastEnabled = this:GetChecked() and true or false end)
 G_SelfCast_CB:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
     GameTooltip:SetText("Scripts from this addon self-casts helpful spells if mouseover and target does not exist.")
@@ -315,6 +315,56 @@ end)
 
 
 -- Automated List (Starts from Y = -110)
+-- Recovery preferences occupy the second/third columns above the snippets.
+local recoveryLabels = {"1: Conserve", "2: Conserve more", "3: Balanced", "4: Faster", "5: Fastest"}
+recoveryLabels[2] = "2: Conserve leaning"
+local recoverySliders = {}
+local function RecoverySlider(name, key, title, x)
+    local slider = CreateFrame("Slider", name, GlobalPanel, "OptionsSliderTemplate")
+    slider:SetPoint("TOPLEFT", GlobalPanel, "TOPLEFT", x, -90)
+    slider:SetWidth(190); slider:SetHeight(16)
+    slider:SetMinMaxValues(1, 5); slider:SetValueStep(1)
+    getglobal(name .. "Low"):SetText("Conserve")
+    getglobal(name .. "High"):SetText("Speed")
+    local function refresh(value)
+        getglobal(name .. "Text"):SetText(title .. " - " .. recoveryLabels[value])
+    end
+    slider:SetScript("OnValueChanged", function()
+        local value = math.max(1, math.min(5, math.floor(this:GetValue() + 0.5)))
+        fo_GetRecoverySettings()[key] = value
+        refresh(value)
+    end)
+    slider:SetValue(tonumber(fo_GetRecoverySettings()[key]) or 3)
+    refresh(tonumber(fo_GetRecoverySettings()[key]) or 3)
+    slider:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
+        GameTooltip:SetText(title .. " selection")
+        GameTooltip:AddLine("Accept up to 60 / 30 / 15 / 5 / 0 extra seconds to save stronger items.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    slider:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    recoverySliders[key] = slider
+end
+RecoverySlider("FoFoodPrioritySlider", "foodPriority", "Food (HP)", 235)
+RecoverySlider("FoDrinkPrioritySlider", "drinkPriority", "Drink (Mana)", 445)
+local function RecoveryCheckbox(name, key, label, y)
+    local checkbox = CreateFrame("CheckButton", name, GlobalPanel, "UICheckButtonTemplate")
+    checkbox:SetPoint("TOPLEFT", GlobalPanel, "TOPLEFT", 235, y)
+    getglobal(name .. "Text"):SetText(label)
+    checkbox:SetChecked(fo_GetRecoverySettings()[key] ~= false)
+    checkbox:SetScript("OnClick", function()
+        fo_GetRecoverySettings()[key] = this:GetChecked() == 1 or this:GetChecked() == true
+    end)
+    return checkbox
+end
+local recoveryConjured = RecoveryCheckbox("FoRecoveryConjured", "recoveryPreferConjured", "Always prioritize conjured food / drink", -120)
+local recoveryBuffFood = RecoveryCheckbox("FoRecoveryBuffFood", "recoveryAvoidBuffFood", "Do not use buff food / drink", -148)
+local function RefreshRecoveryControls()
+    for key, slider in pairs(recoverySliders) do slider:SetValue(tonumber(fo_GetRecoverySettings()[key]) or 3) end
+    recoveryConjured:SetChecked(fo_GetRecoverySettings().recoveryPreferConjured ~= false)
+    recoveryBuffFood:SetChecked(fo_GetRecoverySettings().recoveryAvoidBuffFood ~= false)
+end
+
 AddSnippetGuide(GlobalPanel, "--- Copy from here and paste into your macro (change arguments) ---")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Renew')", "Targets Mouseover > Target > Self")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Renew', 's')", "Force self cast")
@@ -333,7 +383,10 @@ AddApiAuto(GlobalPanel, "GLOBAL", "fo_itemCD('name')", "Item Cooldown Checker (S
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startAttack()", "Spammable auto attack")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startShoot()", "Shoots ALL ranged weapon")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startStealth()", "Spammable Stealth")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_petAttack()", "Pet attack: avoid breaking CC")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_break()", "Stpos all (BUT CHANNELING) action")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_food()", "Smart Eat")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_drink()", "Smart Drink")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_bandage()", "Highest bandage on smart target")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_healthPot()", "Drink highest health potion")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_manaPot()", "Drink highest mana potion")
@@ -344,13 +397,15 @@ AddApiAuto(GlobalPanel, "GLOBAL", "fo_hasShield()", "Returns true if Shield equi
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_has2H()", "True if 2H equipped (Self Only)")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_hasDW()", "Returns true if Dual-Wielding")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_hasSpell('swiftmend')", "True if the spell is in your spellbook")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_isCombat()", "Combat check on smart target; s/m/unit supported")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_isCombat()", "Combat check on smart target")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_playerInCombat()", "Returns true if you are in combat")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_isStealth()", "Returns true if Stealthed(any kind)")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_isAttacking()", "Returns true if attacking")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_isShooting()", "Returns true if shooting")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_isCasting()", "Returns true if Casting")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_isBreakableCC()", "Damage-breakable CC on target")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_dismount()", "Dismount (***May not work***)")
+
 
 
 AddApiAuto(GlobalPanel, "GLOBAL", "https://github.com/41-0/41sSmartFunctions", "GitHub URL")
@@ -373,9 +428,9 @@ local Dru_AutoCancelForm_CB = CreateFrame("CheckButton", "fo_CB_Druid_AutoCancel
     "UICheckButtonTemplate")
 Dru_AutoCancelForm_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 20, -70)
 _G[Dru_AutoCancelForm_CB:GetName() .. "Text"]:SetText("Enable Auto Cancelform")
-Dru_AutoCancelForm_CB:SetChecked(fo_Settings.autoCancelForm)
+Dru_AutoCancelForm_CB:SetChecked(fo_GetSettings().autoCancelForm)
 Dru_AutoCancelForm_CB:SetScript("OnClick",
-    function() fo_Settings.autoCancelForm = this:GetChecked() and true or false end)
+    function() fo_GetSettings().autoCancelForm = this:GetChecked() and true or false end)
 Dru_AutoCancelForm_CB:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
     GameTooltip:SetText("Automatically cancels form when casting spells restricted to other forms.")
@@ -390,9 +445,9 @@ local Dru_AutoShapeshift_CB = CreateFrame("CheckButton", "fo_CB_Druid_AutoShapes
     "UICheckButtonTemplate")
 Dru_AutoShapeshift_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 20, -95)
 _G[Dru_AutoShapeshift_CB:GetName() .. "Text"]:SetText("Enable Auto Shapeshift")
-Dru_AutoShapeshift_CB:SetChecked(fo_Settings.autoShapeshift)
+Dru_AutoShapeshift_CB:SetChecked(fo_GetSettings().autoShapeshift)
 Dru_AutoShapeshift_CB:SetScript("OnClick",
-    function() fo_Settings.autoShapeshift = this:GetChecked() and true or false end)
+    function() fo_GetSettings().autoShapeshift = this:GetChecked() and true or false end)
 Dru_AutoShapeshift_CB:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
     GameTooltip:SetText("Automatically shifts into the correct form for the spell being cast.")
@@ -407,9 +462,9 @@ local Dru_PrioritizeBear_CB = CreateFrame("CheckButton", "fo_CB_Druid_Prioritize
     "UICheckButtonTemplate")
 Dru_PrioritizeBear_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 45, -115)
 _G[Dru_PrioritizeBear_CB:GetName() .. "Text"]:SetText("Prioritize Bear")
-Dru_PrioritizeBear_CB:SetChecked(fo_Settings.prioritizeBear)
+Dru_PrioritizeBear_CB:SetChecked(fo_GetSettings().prioritizeBear)
 Dru_PrioritizeBear_CB:SetScript("OnClick",
-    function() fo_Settings.prioritizeBear = this:GetChecked() and true or false end)
+    function() fo_GetSettings().prioritizeBear = this:GetChecked() and true or false end)
 Dru_PrioritizeBear_CB:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
     GameTooltip:SetText("Prefer Bear Form for spells shared with Cat Form.")
@@ -424,9 +479,9 @@ local Dru_SaveRageWhenFR_CB = CreateFrame("CheckButton", "fo_CB_Druid_SaveRageWh
     "UICheckButtonTemplate")
 Dru_SaveRageWhenFR_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 20, -145)
 _G[Dru_SaveRageWhenFR_CB:GetName() .. "Text"]:SetText("Save rage while FrenziedRegen")
-Dru_SaveRageWhenFR_CB:SetChecked(fo_Settings.preventRageWasteDuringFR)
+Dru_SaveRageWhenFR_CB:SetChecked(fo_GetSettings().preventRageWasteDuringFR)
 Dru_SaveRageWhenFR_CB:SetScript("OnClick",
-    function() fo_Settings.preventRageWasteDuringFR = this:GetChecked() and true or false end)
+    function() fo_GetSettings().preventRageWasteDuringFR = this:GetChecked() and true or false end)
 Dru_SaveRageWhenFR_CB:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
     GameTooltip:SetText("Prevent using Maul, Swipe and Savage Bite during Frenzied Regeneration.")
@@ -440,8 +495,8 @@ end)
 local Dru_BearLock_CB = CreateFrame("CheckButton", "fo_CB_Druid_BearLock", DruidPanel, "UICheckButtonTemplate")
 Dru_BearLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 220, -70)
 _G[Dru_BearLock_CB:GetName() .. "Text"]:SetText("Lock Bear Form")
-Dru_BearLock_CB:SetChecked(fo_Settings.lockBearForm)
-Dru_BearLock_CB:SetScript("OnClick", function() fo_Settings.lockBearForm = this:GetChecked() and true or false end)
+Dru_BearLock_CB:SetChecked(fo_GetSettings().lockBearForm)
+Dru_BearLock_CB:SetScript("OnClick", function() fo_GetSettings().lockBearForm = this:GetChecked() and true or false end)
 Dru_BearLock_CB:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
     GameTooltip:SetText("Prevent leaving Bear Form when using other spells, ignoring Auto-Cancel settings.")
@@ -456,8 +511,8 @@ end)
 local Dru_CatLock_CB = CreateFrame("CheckButton", "fo_CB_Druid_CatLock", DruidPanel, "UICheckButtonTemplate")
 Dru_CatLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 220, -95)
 _G[Dru_CatLock_CB:GetName() .. "Text"]:SetText("Lock Cat Form")
-Dru_CatLock_CB:SetChecked(fo_Settings.lockCatForm)
-Dru_CatLock_CB:SetScript("OnClick", function() fo_Settings.lockCatForm = this:GetChecked() and true or false end)
+Dru_CatLock_CB:SetChecked(fo_GetSettings().lockCatForm)
+Dru_CatLock_CB:SetScript("OnClick", function() fo_GetSettings().lockCatForm = this:GetChecked() and true or false end)
 Dru_CatLock_CB:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
     GameTooltip:SetText("Prevent leaving Cat Form when using other spells, ignoring Auto-Cancel settings.")
@@ -471,8 +526,8 @@ end)
 local Dru_MoonkinLock_CB = CreateFrame("CheckButton", "fo_CB_Druid_MoonkinLock", DruidPanel, "UICheckButtonTemplate")
 Dru_MoonkinLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 220, -120)
 _G[Dru_MoonkinLock_CB:GetName() .. "Text"]:SetText("Lock Moonkin Form")
-Dru_MoonkinLock_CB:SetChecked(fo_Settings.lockMoonkinForm)
-Dru_MoonkinLock_CB:SetScript("OnClick", function() fo_Settings.lockMoonkinForm = this:GetChecked() and true or false end)
+Dru_MoonkinLock_CB:SetChecked(fo_GetSettings().lockMoonkinForm)
+Dru_MoonkinLock_CB:SetScript("OnClick", function() fo_GetSettings().lockMoonkinForm = this:GetChecked() and true or false end)
 Dru_MoonkinLock_CB:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
     GameTooltip:SetText("Prevent leaving Moonkin Form when using other spells, ignoring Auto-Cancel settings.")
@@ -486,8 +541,8 @@ end)
 local Dru_TreeLock_CB = CreateFrame("CheckButton", "fo_CB_Druid_TreeLock", DruidPanel, "UICheckButtonTemplate")
 Dru_TreeLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 220, -145)
 _G[Dru_TreeLock_CB:GetName() .. "Text"]:SetText("Lock Tree Form")
-Dru_TreeLock_CB:SetChecked(fo_Settings.lockTreeForm)
-Dru_TreeLock_CB:SetScript("OnClick", function() fo_Settings.lockTreeForm = this:GetChecked() and true or false end)
+Dru_TreeLock_CB:SetChecked(fo_GetSettings().lockTreeForm)
+Dru_TreeLock_CB:SetScript("OnClick", function() fo_GetSettings().lockTreeForm = this:GetChecked() and true or false end)
 Dru_TreeLock_CB:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
     GameTooltip:SetText("Prevent leaving Tree Form when using other spells, ignoring Auto-Cancel settings.")
@@ -574,15 +629,16 @@ end
 -- Sync data and UI after login
 -- Sync function to be called anytime
 function fo_SyncUI()
-    if fo_CB_Global_SelfCast then fo_CB_Global_SelfCast:SetChecked(fo_Settings.selfCastEnabled) end
-    if Dru_AutoCancelForm_CB then Dru_AutoCancelForm_CB:SetChecked(fo_Settings.autoCancelForm) end
-    if Dru_AutoShapeshift_CB then Dru_AutoShapeshift_CB:SetChecked(fo_Settings.autoShapeshift) end
-    if Dru_PrioritizeBear_CB then Dru_PrioritizeBear_CB:SetChecked(fo_Settings.prioritizeBear) end
-    if Dru_SaveRageWhenFR_CB then Dru_SaveRageWhenFR_CB:SetChecked(fo_Settings.preventRageWasteDuringFR) end
-    if Dru_BearLock_CB then Dru_BearLock_CB:SetChecked(fo_Settings.lockBearForm) end
-    if Dru_CatLock_CB then Dru_CatLock_CB:SetChecked(fo_Settings.lockCatForm) end
-    if Dru_MoonkinLock_CB then Dru_MoonkinLock_CB:SetChecked(fo_Settings.lockMoonkinForm) end
-    if Dru_TreeLock_CB then Dru_TreeLock_CB:SetChecked(fo_Settings.lockTreeForm) end
+    RefreshRecoveryControls()
+    if fo_CB_Global_SelfCast then fo_CB_Global_SelfCast:SetChecked(fo_GetSettings().selfCastEnabled) end
+    if Dru_AutoCancelForm_CB then Dru_AutoCancelForm_CB:SetChecked(fo_GetSettings().autoCancelForm) end
+    if Dru_AutoShapeshift_CB then Dru_AutoShapeshift_CB:SetChecked(fo_GetSettings().autoShapeshift) end
+    if Dru_PrioritizeBear_CB then Dru_PrioritizeBear_CB:SetChecked(fo_GetSettings().prioritizeBear) end
+    if Dru_SaveRageWhenFR_CB then Dru_SaveRageWhenFR_CB:SetChecked(fo_GetSettings().preventRageWasteDuringFR) end
+    if Dru_BearLock_CB then Dru_BearLock_CB:SetChecked(fo_GetSettings().lockBearForm) end
+    if Dru_CatLock_CB then Dru_CatLock_CB:SetChecked(fo_GetSettings().lockCatForm) end
+    if Dru_MoonkinLock_CB then Dru_MoonkinLock_CB:SetChecked(fo_GetSettings().lockMoonkinForm) end
+    if Dru_TreeLock_CB then Dru_TreeLock_CB:SetChecked(fo_GetSettings().lockTreeForm) end
 end
 
 local loader = CreateFrame("Frame")

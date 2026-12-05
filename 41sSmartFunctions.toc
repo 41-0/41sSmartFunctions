@@ -9,4 +9,5 @@ hunter.lua
 paladin.lua
 _GUI.lua
 
-## SavedVariables: fo_Settings
+## SavedVariables: fo_Settings, fo_CharacterSettings
+## SavedVariablesPerCharacter: fo_RecoverySettings
