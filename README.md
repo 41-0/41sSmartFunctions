@@ -251,7 +251,7 @@ Prioritizes using the best bandage in your inventory.
 
 Selects one usable bag item by the current HP or mana deficit. English tooltips are read and cached, so Turtle/Octo items do not need a complete name list. Fixed totals, percentage totals over a duration, and explicit percentage/fixed recovery intervals are compared using the current maximum resource. An ambiguous description such as `3% for 24sec` without an explicit interval or total-duration wording is skipped.
 
-The Global settings area has separate Food (HP) and Drink (Mana) sliders. Both default to 3 (Balanced). Levels 1–5 allow up to 60 / 30 / 15 / 5 / 0 additional seconds compared with the fastest eligible item, choosing the smallest sufficient recovery amount within that limit to preserve stronger items. If none can cover the deficit with one item, the highest total recovery is selected. This is conservation of recovery strength, not vendor price. Estimates exclude natural regeneration and unknown server tick offsets.
+The Item settings area has separate Food (HP) and Drink (Mana) sliders. Both default to 3 (Balanced). Levels 1–5 allow up to 60 / 30 / 15 / 5 / 0 additional seconds compared with the fastest eligible item, choosing the smallest sufficient recovery amount within that limit to preserve stronger items. If none can cover the deficit with one item, the highest total recovery is selected. This is conservation of recovery strength, not vendor price. Estimates exclude natural regeneration and unknown server tick offsets.
 
 - **Always prioritize conjured food / drink** (default on): choose among usable conjured items first, even if ordinary items are stronger.
 - **Do not use buff food / drink** (default on): exclude items whose Use description contains recognized additional-buff wording. This exclusion takes precedence over conjured preference.
@@ -813,3 +813,30 @@ Cycles through learned tracking spells in this order: **Find Herbs → Find Mine
 ```
 
 `fo_petAutoCast(spellName, mode)` controls an autocast-capable spell on the pet action bar. Spell names match exactly, including case. The required mode is `on`, `off`, or `toggle`. Repeating `on` or `off` preserves the requested state; `toggle` reverses it each time. Returns `true` when a matching autocast-capable action is found, including when already in the requested state. Returns `false` for an invalid mode or when no matching action is found. The spell must be placed on the pet action bar.
+
+
+## Item Tab
+
+The **Item** tab groups item cooldown checks, Food/Drink, bandages, health/mana potions, item use by name, and one-handed/two-handed/shield/dual-wield equipment checks. These snippets have moved from Global; their function names and behavior are unchanged. Food/Drink preference controls are also in Item.
+
+
+### Weapon Oils
+
+```lua
+/script fo_wizardOil()
+/script fo_manaOil()
+```
+
+Applies the highest usable listed oil in your bags to the main-hand weapon (slot 16), confirming replacement of an existing temporary enchant with `ReplaceEnchant()`. Wizard Oil priority: **Brilliant Wizard Oil → Wizard Oil → Lesser Wizard Oil → Minor Wizard Oil**. Mana Oil priority: **Brilliant Mana Oil → Lesser Mana Oil → Minor Mana Oil**. English item names match exactly, ignoring case. Locked items, active cooldowns and explicit level requirements are checked. Item cooldown enable flags and arbitrary red tooltip text do not exclude oils. Target selection is retried for up to two seconds if the client enters item targeting after the use request. Unknown custom oil names need to be added to the rank tables. No action is taken without a main-hand item or usable oil. Returns `true` when application is requested, not confirmation of server success.
+
+
+## Dismount (`fo_dismount`)
+
+```lua
+/script fo_dismount()
+```
+
+Reads learned spell names from the English **Mounts** spellbook tab on each call and cancels the first helpful player buff whose name matches exactly, ignoring case. For Druids, **Travel Form** and **Aquatic Form** are also included; for Shamans, **Ghost Wolf** is included. The Global tab provides three independent checkboxes to include/exclude these forms from `fo_dismount`. All default to enabled and are saved per character in the account-level profile. Disabling one preserves that form even if it appears in Mounts. Hunter **Aspect of the Cheetah** and **Aspect of the Pack** are not included. Buffs are scanned up to 64 entries (or `FO_MAX_UNIT_AURAS`, if higher), stopping at the end of the helpful list. No icon or duration guessing is used. Missing tooltip names are skipped. If the Mounts tab is absent, only the explicit Druid/Shaman travel forms are supported. A mount whose spell and buff names differ is not detected. Other forms and movement buffs are preserved unless their exact name occurs in Mounts. Returns `true` when cancellation is requested, otherwise `false`; it does not confirm server success.
+
+
+For oil troubleshooting, use `/script fo_wizardOil(true)` or `/script fo_manaOil(true)`. This attempts normal application and prints detected oil names, eligibility checks, selected bag slot and targeting/application progress. Ordinary calls remain quiet. Selection does not require a positive stack count; some charged-item representations may report zero. Actual game errors remain relevant when an item-use request is rejected.

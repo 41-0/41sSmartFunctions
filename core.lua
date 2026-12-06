@@ -28,6 +28,9 @@ local function fo_InitializeCharacterSettings()
     local defaults = fo_copySetting(fo_DefaultSettings or {})
     defaults.foodPriority = 3; defaults.drinkPriority = 3
     defaults.recoveryPreferConjured = true; defaults.recoveryAvoidBuffFood = true
+    defaults.dismountTravelForm = true
+    defaults.dismountAquaticForm = true
+    defaults.dismountGhostWolf = true
     for key, default in pairs(defaults) do
         if profile[key] == nil then
             local value

@@ -343,83 +343,49 @@ end
 -- ==========================================================
 -- Dismount Logic
 -- ==========================================================
--- List of specific mount textures found on this server
-FO_MOUNT_TEXTURES = {
-    "inv_pet_speedy",
-    "ability_mount_",
-    "spell_nature_swiftness",
-    "inv_misc_foot_01",
-    "ability_druid_travelform",
-    "ability_druid_aquaticform"
-}
--- Dismount Protection - any buff if its NAME contains these words
-FO_PROTECTED_KEYWORDS = {
-    "Form",    -- Cat Form, Bear Form, Moonkin Form, etc.
-    "Aura",    -- Devotion Aura, Sanctity Aura, etc.
-    "Stance",  -- Battle Stance, Defensive Stance, etc.
-    "Stealth", -- Stealth, Prowl
-    "Shadowform"
-}
-
-function fo_dismount()
-    for i = 0, FO_MAX_UNIT_AURAS - 1 do
-        local id = GetPlayerBuff(i, "HELPFUL")
-        -- Stop loop if no more buffs
-        if id == -1 then break end
-
-        -- 1. Only target buffs with NO time limit
-        if GetPlayerBuffTimeLeft(id) == 0 then
-            local texture = GetPlayerBuffTexture(id)
-            if texture then
-                local texLower = string.lower(texture)
-
-                -- 2. Check if the texture matches our mount list
-                local isMountCandidate = false
-                for _, pattern in pairs(FO_MOUNT_TEXTURES) do
-                    if string.find(texLower, string.lower(pattern)) then
-                        isMountCandidate = true
-                        break
-                    end
-                end
-
-                if isMountCandidate then
-                    -- 3. Retrieve buff name from tooltip for safety verification
-                    local buffName = fo_scan(
-                        function(scanner)
-                            scanner:SetPlayerBuff(id)
-                        end,
-                        function(scanner)
-                            local leftObj = _G["FoAuraScannerTextLeft1"]
-                            return (leftObj and leftObj:GetText()) or ""
-                        end
-                    ) or ""
-                    local buffNameLower = string.lower(buffName)
-
-                    -- 4. Protection Logic
-                    local isProtected = false
-
-                    -- EXCEPTION: "Travel Form" and "Aquatic Form" contain the word "form",
-                    -- but we want them to be cancelled like regular mounts.
-                    if buffNameLower ~= "travel form" and buffNameLower ~= "aquatic form" then
-                        -- Check if any protected keywords exist in the buff name
-                        for _, key in pairs(FO_PROTECTED_KEYWORDS) do
-                            if string.find(buffNameLower, string.lower(key)) then
-                                isProtected = true
-                                break
-                            end
-                        end
-                    end
-
-                    -- 5. Execution: Cancel only if it's a mount and NOT a protected form/aura
-                    if not isProtected then
-                        CancelPlayerBuff(id)
-                        return true -- Dismount attempt successful
-                    end
+-- Read the current Mounts skill line rather than guessing from shared icons.
+-- Rebuilt on invocation so newly learned mounts and tab offsets stay current.
+local function fo_getMountNames()
+    local names = {}
+    for tab = 1, GetNumSpellTabs() do
+        local name, texture, offset, count = GetSpellTabInfo(tab)
+        if name and string.lower(name) == "mounts" and offset and count then
+            for slot = offset + 1, offset + count do
+                local spell = GetSpellName(slot, BOOKTYPE_SPELL)
+                if type(spell) == "string" and spell ~= "" then
+                    names[string.lower(spell)] = true
                 end
             end
         end
     end
-    return false -- No mount/removable form found
+    return names
+end
+
+function fo_dismount()
+    local names = fo_getMountNames()
+    -- Explicit travel-form exceptions, independent of the Mounts tab.
+    local _, class = UnitClass("player")
+    local settings = fo_GetSettings()
+    -- Explicit false also overrides a matching entry in the Mounts tab.
+    names["travel form"] = class == "DRUID" and settings.dismountTravelForm ~= false
+    names["aquatic form"] = class == "DRUID" and settings.dismountAquaticForm ~= false
+    names["ghost wolf"] = class == "SHAMAN" and settings.dismountGhostWolf ~= false
+    -- SuperWoW clients may expose more than the original 32 helpful buffs.
+    for i = 0, math.max(64, FO_MAX_UNIT_AURAS or 32) - 1 do
+        local id = GetPlayerBuff(i, "HELPFUL")
+        if id == nil or id == -1 then break end
+        local buffName = fo_scan(function(scanner)
+            scanner:SetPlayerBuff(id)
+        end, function(scanner)
+            local font = getglobal("FoAuraScannerTextLeft1")
+            return font and font:GetText()
+        end)
+        if type(buffName) == "string" and names[string.lower(buffName)] then
+            CancelPlayerBuff(id)
+            return true
+        end
+    end
+    return false
 end
 
 
@@ -473,4 +439,112 @@ function fo_break()
     if fo_isShooting() then
         SpellStopCasting()
     end
+end
+
+-- Known English oil ranks, from weakest to strongest.
+local fo_WizardOils = {
+    ["minor wizard oil"] = 1, ["lesser wizard oil"] = 2,
+    ["wizard oil"] = 3, ["brilliant wizard oil"] = 4
+}
+local fo_ManaOils = {
+    ["minor mana oil"] = 1, ["lesser mana oil"] = 2,
+    ["brilliant mana oil"] = 3
+}
+-- Some clients enter item targeting on the next frame rather than immediately.
+local fo_oilTrace = false
+local function fo_oilLog(text)
+    if fo_oilTrace and DEFAULT_CHAT_FRAME then
+        DEFAULT_CHAT_FRAME:AddMessage("41SF Oil: " .. text)
+    end
+end
+local fo_pendingOilUntil
+local fo_oilFrame = CreateFrame("Frame")
+fo_oilFrame:Hide()
+local function fo_finishOil()
+    local targeting = SpellIsTargeting()
+    if targeting ~= 1 and targeting ~= true then return false end
+    fo_oilLog("Targeting active; applying to main hand.")
+    fo_pendingOilUntil = nil
+    fo_oilFrame:Hide()
+    PickupInventoryItem(16)
+    ReplaceEnchant()
+    fo_oilLog("PickupInventoryItem(16) and ReplaceEnchant issued.")
+    return true
+end
+fo_oilFrame:SetScript("OnUpdate", function()
+    if not fo_pendingOilUntil then fo_oilFrame:Hide(); return end
+    if GetTime() > fo_pendingOilUntil then
+        fo_oilLog("Timed out: item targeting never became active.")
+        fo_pendingOilUntil = nil
+        fo_oilFrame:Hide()
+        return
+    end
+    fo_finishOil()
+end)
+local function fo_applyBestOil(ranks, debug)
+    fo_oilTrace = debug == true
+    fo_oilLog("Oil helper diagnostic v2")
+    if fo_pendingOilUntil then fo_oilLog("Previous oil request still pending."); return false end
+    if not GetInventoryItemLink("player", 16) then fo_oilLog("No main-hand item."); return false end
+    local bestRank, bestBag, bestSlot = 0, nil, nil
+    local now = GetTime()
+    for bag = 0, 4 do
+        for slot = 1, (GetContainerNumSlots(bag) or 0) do
+            local link = GetContainerItemLink(bag, slot)
+            local name
+            if link then
+                local first, last
+                first, last, name = string.find(link, "%[(.-)%]")
+            end
+            local rank = name and ranks[string.lower(name)]
+            if name and string.find(string.lower(name), "oil", 1, true) then
+                fo_oilLog("Bag " .. bag .. "/" .. slot .. ": " .. name .. "; rank=" .. tostring(rank))
+            end
+            if rank and rank > bestRank then
+                local texture, count, locked = GetContainerItemInfo(bag, slot)
+                local start, duration = GetContainerItemCooldown(bag, slot)
+                fo_oilLog("count=" .. tostring(count) .. "; locked=" .. tostring(locked)
+                    .. "; cooldown=" .. tostring(start) .. "/" .. tostring(duration))
+                if locked ~= 1 and locked ~= true
+                    and (not start or start == 0 or now >= start + (duration or 0)) then
+                    -- Check explicit level requirements, not arbitrary red flavor/profession lines.
+                    local requiredLevel = fo_scan(function(scanner)
+                        scanner:SetBagItem(bag, slot)
+                    end, function(scanner)
+                        for line = 1, scanner:NumLines() do
+                            local font = getglobal("FoAuraScannerTextLeft" .. line)
+                            local text = font and font:GetText()
+                            if text then
+                                local first, last, level = string.find(string.lower(text), "requires level%s+(%d+)")
+                                if level then return tonumber(level) end
+                            end
+                        end
+                        return 0
+                    end)
+                    fo_oilLog("Required level=" .. tostring(requiredLevel) .. "; player=" .. tostring(UnitLevel("player")))
+                    if not requiredLevel or UnitLevel("player") >= requiredLevel then
+                        bestRank = rank; bestBag = bag; bestSlot = slot
+                    end
+                end
+            end
+        end
+    end
+    if bestBag == nil then fo_oilLog("No eligible oil selected."); return false end
+    -- Avoid applying a previously selected spell to the weapon.
+    local targeting = SpellIsTargeting()
+    if targeting == 1 or targeting == true then fo_oilLog("Another spell/item is already targeting."); return false end
+    fo_oilLog("Selected bag " .. bestBag .. "/" .. bestSlot .. "; rank=" .. bestRank)
+    UseContainerItem(bestBag, bestSlot)
+    fo_oilLog("UseContainerItem issued; targeting=" .. tostring(SpellIsTargeting()))
+    fo_pendingOilUntil = now + 2
+    if not fo_finishOil() then fo_oilFrame:Show() end
+    return true
+end
+
+function fo_wizardOil(debug)
+    return fo_applyBestOil(fo_WizardOils, debug)
+end
+
+function fo_manaOil(debug)
+    return fo_applyBestOil(fo_ManaOils, debug)
 end

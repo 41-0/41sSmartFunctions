@@ -1,7 +1,7 @@
 -- ==========================================
 -- 0. Configuration & Constants
 -- ==========================================
-local WINDOW_WIDTH = 860 -- One additional 210px snippet column
+local WINDOW_WIDTH = 650 -- Three 210px snippet columns plus window margins
 local WINDOW_HEIGHT = 620
 local MAX_ITEMS_PER_COLUMN = 10 -- Max items before starting a new column
 
@@ -119,6 +119,8 @@ MyBtn:SetScript("OnMouseDown",function() suppressClick=nil end)
 -- 3. Main Config Window
 -- ==========================================
 local ConfigFrame = CreateFrame("Frame", "fo_ConfigWindow", UIParent)
+UISpecialFrames = UISpecialFrames or {}
+table.insert(UISpecialFrames, "fo_ConfigWindow")
 ConfigFrame:SetWidth(WINDOW_WIDTH)
 ConfigFrame:SetHeight(WINDOW_HEIGHT)
 ConfigFrame:SetPoint("CENTER", UIParent, "CENTER")
@@ -211,7 +213,10 @@ local function AddApiToPanel(panel, xOffset, yOffset, functionText, labelText)
     eb:SetText(functionText)
     eb:SetAutoFocus(false)
     eb:SetScript("OnEditFocusGained", function() this:HighlightText() end)
-    eb:SetScript("OnEscapePressed", function() this:ClearFocus() end)
+    eb:SetScript("OnEscapePressed", function()
+        this:ClearFocus()
+        ConfigFrame:Hide()
+    end)
 end
 
 -- Auto-Layout: Add EditBox to the next available position
@@ -314,14 +319,76 @@ G_SelfCast_CB:SetScript("OnLeave", function()
 end)
 
 
+-- Character-specific travel-form options for fo_dismount.
+local dismountCheckboxes = {}
+local function DismountCheckbox(name, key, label, y)
+    local checkbox = CreateFrame("CheckButton", name, GlobalPanel, "UICheckButtonTemplate")
+    checkbox:SetPoint("TOPLEFT", GlobalPanel, "TOPLEFT", 230, y)
+    getglobal(name .. "Text"):SetText(label)
+    checkbox:SetChecked(fo_GetSettings()[key] ~= false)
+    checkbox:SetScript("OnClick", function()
+        local checked = this:GetChecked()
+        fo_GetSettings()[key] = checked == 1 or checked == true
+    end)
+    dismountCheckboxes[key] = checkbox
+end
+DismountCheckbox("FoDismountTravelForm", "dismountTravelForm", "Dismount: include Travel Form", -70)
+DismountCheckbox("FoDismountAquaticForm", "dismountAquaticForm", "Dismount: include Aquatic Form", -94)
+DismountCheckbox("FoDismountGhostWolf", "dismountGhostWolf", "Dismount: include Ghost Wolf", -118)
+
+AddSnippetGuide(GlobalPanel, "--- Copy from here and paste into your macro (change arguments) ---")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Renew')", "Targets Mouseover > Target > Self")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Renew', 's')", "Force self cast")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Moonfire', 'm')", "Enable mouseover on enemy")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_castDual('Rejuvenation', 'Moonfire',)", "Helpful/Harmful. 'm','s' still works")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_aura('moonfire')", "Aura Checker (same rule as fo_cast)")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_auraUnit('Faerie Fire', 'targettarget')", "Aura Checker (Manual Target)")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_playerAuraTimeLeft(\"Tiger's Fury\", 2)", "Checks aura's remaining seconds")
+
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_showTargetTexture()", "Show all textures on current target")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_RS('p>80%')", "Resource Checker l=life, p=power")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_RS('ld>1000', 's')", "ld = life deficit, pd = power deficit")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_CD('Swiftmend')", "Cooldown Checker (Self only)")
+
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startAttack()", "Spammable auto attack")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startShoot()", "Shoots ALL ranged weapon")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startStealth()", "Spammable Stealth")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_petAttack()", "Pet attack: avoid breaking CC")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_petAutoCast('Growl', 'on')", "Pet autocast: on / off / toggle")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_toggleFind()", "Cycle learned Find tracking")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_break()", "Stpos all (BUT CHANNELING) action")
+
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_hasSpell('swiftmend')", "True if the spell is in your spellbook")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_isCombat()", "Combat check on smart target")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_playerInCombat()", "Returns true if you are in combat")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_isStealth()", "Returns true if Stealthed(any kind)")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_isAttacking()", "Returns true if attacking")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_isShooting()", "Returns true if shooting")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_isCasting()", "Returns true if Casting")
+AddApiAuto(GlobalPanel, "GLOBAL", "fo_isBreakableCC()", "Damage-breakable CC on target")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_dismount()", "Dismount")
+
+
+
+AddApiAuto(GlobalPanel, "GLOBAL", "https://github.com/41-0/41sSmartFunctions", "GitHub URL")
+
+
+
+-- ==========================================================
+-- Item Tab
+-- ==========================================================
+local ItemPanel = CreateClassPanel("ITEM")
+CreateTabButton(2, "Item", "ITEM", 75)
+AddPanelDescription(ItemPanel,
+    "Item use, consumables, cooldowns and equipment checks.\nFood and Drink preferences apply to this character.")
 -- Automated List (Starts from Y = -110)
--- Recovery preferences occupy the second/third columns above the snippets.
+-- Recovery preferences align with the first/second snippet columns.
 local recoveryLabels = {"1: Conserve", "2: Conserve more", "3: Balanced", "4: Faster", "5: Fastest"}
 recoveryLabels[2] = "2: Conserve leaning"
 local recoverySliders = {}
 local function RecoverySlider(name, key, title, x)
-    local slider = CreateFrame("Slider", name, GlobalPanel, "OptionsSliderTemplate")
-    slider:SetPoint("TOPLEFT", GlobalPanel, "TOPLEFT", x, -90)
+    local slider = CreateFrame("Slider", name, ItemPanel, "OptionsSliderTemplate")
+    slider:SetPoint("TOPLEFT", ItemPanel, "TOPLEFT", x, -90)
     slider:SetWidth(190); slider:SetHeight(16)
     slider:SetMinMaxValues(1, 5); slider:SetValueStep(1)
     getglobal(name .. "Low"):SetText("Conserve")
@@ -345,11 +412,11 @@ local function RecoverySlider(name, key, title, x)
     slider:SetScript("OnLeave", function() GameTooltip:Hide() end)
     recoverySliders[key] = slider
 end
-RecoverySlider("FoFoodPrioritySlider", "foodPriority", "Food (HP)", 235)
-RecoverySlider("FoDrinkPrioritySlider", "drinkPriority", "Drink (Mana)", 445)
+RecoverySlider("FoFoodPrioritySlider", "foodPriority", "Food (HP)", 25)
+RecoverySlider("FoDrinkPrioritySlider", "drinkPriority", "Drink (Mana)", 235)
 local function RecoveryCheckbox(name, key, label, y)
-    local checkbox = CreateFrame("CheckButton", name, GlobalPanel, "UICheckButtonTemplate")
-    checkbox:SetPoint("TOPLEFT", GlobalPanel, "TOPLEFT", 235, y)
+    local checkbox = CreateFrame("CheckButton", name, ItemPanel, "UICheckButtonTemplate")
+    checkbox:SetPoint("TOPLEFT", ItemPanel, "TOPLEFT", 25, y)
     getglobal(name .. "Text"):SetText(label)
     checkbox:SetChecked(fo_GetRecoverySettings()[key] ~= false)
     checkbox:SetScript("OnClick", function()
@@ -365,60 +432,27 @@ local function RefreshRecoveryControls()
     recoveryBuffFood:SetChecked(fo_GetRecoverySettings().recoveryAvoidBuffFood ~= false)
 end
 
-AddSnippetGuide(GlobalPanel, "--- Copy from here and paste into your macro (change arguments) ---")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Renew')", "Targets Mouseover > Target > Self")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Renew', 's')", "Force self cast")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Moonfire', 'm')", "Enable mouseover on enemy")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_castDual('Rejuvenation', 'Moonfire',)", "Helpful/Harmful. 'm','s' still works")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_aura('moonfire')", "Aura Checker (same rule as fo_cast)")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_auraUnit('Faerie Fire', 'targettarget')", "Aura Checker (Manual Target)")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_playerAuraTimeLeft(\"Tiger's Fury\", 2)", "Checks aura's remaining seconds")
-
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_showTargetTexture()", "Show all textures on current target")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_RS('p>80%')", "Resource Checker l=life, p=power")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_RS('ld>1000', 's')", "ld = life deficit, pd = power deficit")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_CD('Swiftmend')", "Cooldown Checker (Self only)")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_itemCD('name')", "Item Cooldown Checker (Self only)")
-
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startAttack()", "Spammable auto attack")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startShoot()", "Shoots ALL ranged weapon")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startStealth()", "Spammable Stealth")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_petAttack()", "Pet attack: avoid breaking CC")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_petAutoCast('Growl', 'on')", "Pet autocast: on / off / toggle")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_toggleFind()", "Cycle learned Find tracking")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_break()", "Stpos all (BUT CHANNELING) action")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_food()", "Smart Eat")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_drink()", "Smart Drink")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_bandage()", "Highest bandage on smart target")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_healthPot()", "Drink highest health potion")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_manaPot()", "Drink highest mana potion")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_item('name')", "Uses the item by name.")
-
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_has1H()", "True if 1H equipped (Self Only)")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_hasShield()", "Returns true if Shield equipped")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_has2H()", "True if 2H equipped (Self Only)")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_hasDW()", "Returns true if Dual-Wielding")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_hasSpell('swiftmend')", "True if the spell is in your spellbook")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_isCombat()", "Combat check on smart target")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_playerInCombat()", "Returns true if you are in combat")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_isStealth()", "Returns true if Stealthed(any kind)")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_isAttacking()", "Returns true if attacking")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_isShooting()", "Returns true if shooting")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_isCasting()", "Returns true if Casting")
-AddApiAuto(GlobalPanel, "GLOBAL", "fo_isBreakableCC()", "Damage-breakable CC on target")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_dismount()", "Dismount (***May not work***)")
-
-
-
-AddApiAuto(GlobalPanel, "GLOBAL", "https://github.com/41-0/41sSmartFunctions", "GitHub URL")
-
+AddSnippetGuide(ItemPanel, "--- Copy from here and paste into your macro (change arguments) ---")
+AddApiAuto(ItemPanel, "ITEM", "/script fo_item('name')", "Uses the item by name.")
+AddApiAuto(ItemPanel, "ITEM", "fo_itemCD('name')", "Item Cooldown Checker (Self only)")
+AddApiAuto(ItemPanel, "ITEM", "/script fo_food()", "Smart Eat")
+AddApiAuto(ItemPanel, "ITEM", "/script fo_drink()", "Smart Drink")
+AddApiAuto(ItemPanel, "ITEM", "/script fo_bandage()", "Highest bandage on smart target")
+AddApiAuto(ItemPanel, "ITEM", "/script fo_healthPot()", "Drink highest health potion")
+AddApiAuto(ItemPanel, "ITEM", "/script fo_manaPot()", "Drink highest mana potion")
+AddApiAuto(ItemPanel, "ITEM", "/script fo_wizardOil()", "Apply highest usable Wizard Oil to main hand")
+AddApiAuto(ItemPanel, "ITEM", "/script fo_manaOil()", "Apply highest usable Mana Oil to main hand")
+AddApiAuto(ItemPanel, "ITEM", "fo_has1H()", "True if 1H equipped (Self Only)")
+AddApiAuto(ItemPanel, "ITEM", "fo_hasShield()", "Returns true if Shield equipped")
+AddApiAuto(ItemPanel, "ITEM", "fo_has2H()", "True if 2H equipped (Self Only)")
+AddApiAuto(ItemPanel, "ITEM", "fo_hasDW()", "Returns true if Dual-Wielding")
 
 
 -- ==========================================================
 -- Druid Tab
 -- ==========================================================
 local DruidPanel = CreateClassPanel("DRUID")
-CreateTabButton(3, "Druid", "DRUID", 75)
+CreateTabButton(3, "Druid", "DRUID", 135)
 
 -- Tab Description
 AddPanelDescription(DruidPanel,
@@ -580,7 +614,7 @@ AddApiAuto(DruidPanel, "DRUID", "fo_isFrenziedRegen()", "True during Frenzied Re
 -- Hunter Tab
 -- ==========================================
 local HunterPanel = CreateClassPanel("HUNTER")
-CreateTabButton(4, "Hunter", "HUNTER", 135)
+CreateTabButton(4, "Hunter", "HUNTER", 195)
 
 AddPanelDescription(HunterPanel,
     "Macro helpers for Hunters.\nCheck your active pet's Focus before using a pet ability.")
@@ -596,7 +630,7 @@ AddApiAuto(HunterPanel, "HUNTER", "/script fo_castMendPet()", "Mend Pet: choose 
 -- Paladin Tab
 -- ==========================================
 local PaladinPanel = CreateClassPanel("PALADIN")
-CreateTabButton(5, "Paladin", "PALADIN", 195)
+CreateTabButton(5, "Paladin", "PALADIN", 255)
 AddPanelDescription(PaladinPanel,
     "Blessings follow Smart Targeting; Seals always check yourself.\nUse a short name such as 'might' or 'wisdom'; omit it to check any listed aura.")
 AddSnippetGuide(PaladinPanel, "--- Blessings: regular / Greater / either; Seals: self only ---")
@@ -633,6 +667,9 @@ end
 -- Sync data and UI after login
 -- Sync function to be called anytime
 function fo_SyncUI()
+    for key, checkbox in pairs(dismountCheckboxes) do
+        checkbox:SetChecked(fo_GetSettings()[key] ~= false)
+    end
     RefreshRecoveryControls()
     if fo_CB_Global_SelfCast then fo_CB_Global_SelfCast:SetChecked(fo_GetSettings().selfCastEnabled) end
     if Dru_AutoCancelForm_CB then Dru_AutoCancelForm_CB:SetChecked(fo_GetSettings().autoCancelForm) end
