@@ -843,3 +843,16 @@ For oil troubleshooting, use `/script fo_wizardOil(true)` or `/script fo_manaOil
 
 
 `fo_cancelForm()` is Druid-only. It never recasts Paladin Auras, Hunter Aspects, or other classes' stances. Only a recognized, active Druid form is cancelled. With up to `FO_MAX_UNIT_AURAS` helpful buffs (default 32), it first cancels the buff matching that active form by exact name; otherwise, or if the buff cannot be found, it recasts the verified form spell. Direct buff cancellation can work when casting is prevented; the fallback is subject to normal casting restrictions.
+
+
+## Rogue Poisons
+
+```lua
+/script fo_poison('instant')
+```
+
+Applies the highest usable rank of the requested poison in your bags. Short names: `instant`, `deadly`, `crippling`, `mind-numbing`, `wound`. English item names are matched exactly, ignoring case; unnumbered rank 1 and Roman ranks I–X are recognized. Custom poison families need additional support. Rogues only.
+
+Left click uses main hand (16), right click uses off hand (17), and keyboard activation defaults to main hand. Automatic selection captures the original OnClick button on default action buttons and Bongos buttons before macro execution can replace `arg1` with macro text. The original handler is preserved and the captured value is cleared after execution. Right-click registration is not changed: the bar/macro runner must actually execute the macro on right click. If the runner does not preserve click context, explicitly pass the hand: `fo_poison('instant', 'main')` or `fo_poison('instant', 'off')`. A passed `arg1` also works when the caller has the click context. Missing weapons and recognized shields/off-hand held items are rejected.
+
+Poison and Oil share the weapon-coating engine, including cooldown/level checks, temporary-enchant replacement and delayed item targeting. The chosen hand is retained until application. This does not certify successful application on the server; Oil application remains under investigation on the user's client. For diagnostics use `fo_poison('instant', nil, true)`.

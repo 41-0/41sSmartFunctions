@@ -269,7 +269,7 @@ local function CreateTabButton(id, text, className, xOffset)
     btn:SetScript("OnClick", function()
         -- Reset all tabs and panels
         for name, p in pairs(ClassPanels) do p:Hide() end
-        for i = 1, 5 do
+        for i = 1, 6 do
             local b = _G["fo_CustomTab" .. i]
             if b then
                 b:SetBackdropColor(0, 0, 0, 0.8)
@@ -649,6 +649,21 @@ AddApiAuto(PaladinPanel, "PALADIN", "fo_isPaladinAuraActive()", "Any listed Pala
 AddApiAuto(PaladinPanel, "PALADIN", "fo_isPaladinAuraActive('devotion')", "Devotion Aura on yourself")
 AddApiAuto(PaladinPanel, "PALADIN", "fo_isPaladinAuraActive('fire resistance')", "Fire Resistance Aura on yourself")
 AddApiAuto(PaladinPanel, "PALADIN", "/script fo_castPaladinAura('devotion')", "Activate Devotion without toggling it off")
+
+-- ==========================================
+-- Rogue Tab
+-- ==========================================
+local RoguePanel = CreateClassPanel("ROGUE")
+CreateTabButton(6, "Rogue", "ROGUE", 315)
+AddPanelDescription(RoguePanel,
+    "Apply the highest usable poison rank in your bags.\nLeft click: main hand. Right click: off hand. Keyboard: main hand.")
+AddSnippetGuide(RoguePanel, "--- Right-click support requires the action bar to preserve the click button ---")
+AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('instant')", "Instant Poison: left MH / right OH")
+AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('deadly')", "Deadly Poison: left MH / right OH")
+AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('crippling')", "Crippling Poison: left MH / right OH")
+AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('mind-numbing')", "Mind-numbing Poison: left MH / right OH")
+AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('wound')", "Wound Poison: left MH / right OH")
+AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('instant', 'off')", "Instant Poison: always off hand")
 
 -- ==========================================
 -- 6. Events & Launch
