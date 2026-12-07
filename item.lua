@@ -457,18 +457,19 @@ local function fo_oilLog(text)
         DEFAULT_CHAT_FRAME:AddMessage("41SF Oil: " .. text)
     end
 end
+local fo_pendingOilSlot
 local fo_pendingOilUntil
 local fo_oilFrame = CreateFrame("Frame")
 fo_oilFrame:Hide()
 local function fo_finishOil()
     local targeting = SpellIsTargeting()
     if targeting ~= 1 and targeting ~= true then return false end
-    fo_oilLog("Targeting active; applying to main hand.")
+    fo_oilLog("Targeting active; applying to inventory slot " .. tostring(fo_pendingOilSlot))
     fo_pendingOilUntil = nil
     fo_oilFrame:Hide()
-    PickupInventoryItem(16)
+    PickupInventoryItem(fo_pendingOilSlot)
     ReplaceEnchant()
-    fo_oilLog("PickupInventoryItem(16) and ReplaceEnchant issued.")
+    fo_oilLog("Weapon target and ReplaceEnchant issued.")
     return true
 end
 fo_oilFrame:SetScript("OnUpdate", function()
@@ -481,11 +482,12 @@ fo_oilFrame:SetScript("OnUpdate", function()
     end
     fo_finishOil()
 end)
-local function fo_applyBestOil(ranks, debug)
+function fo_applyWeaponCoating(ranks, inventorySlot, debug)
     fo_oilTrace = debug == true
     fo_oilLog("Oil helper diagnostic v2")
     if fo_pendingOilUntil then fo_oilLog("Previous oil request still pending."); return false end
-    if not GetInventoryItemLink("player", 16) then fo_oilLog("No main-hand item."); return false end
+    if inventorySlot ~= 16 and inventorySlot ~= 17 then return false end
+    if not GetInventoryItemLink("player", inventorySlot) then fo_oilLog("No item in selected hand."); return false end
     local bestRank, bestBag, bestSlot = 0, nil, nil
     local now = GetTime()
     for bag = 0, 4 do
@@ -536,15 +538,16 @@ local function fo_applyBestOil(ranks, debug)
     fo_oilLog("Selected bag " .. bestBag .. "/" .. bestSlot .. "; rank=" .. bestRank)
     UseContainerItem(bestBag, bestSlot)
     fo_oilLog("UseContainerItem issued; targeting=" .. tostring(SpellIsTargeting()))
+    fo_pendingOilSlot = inventorySlot
     fo_pendingOilUntil = now + 2
     if not fo_finishOil() then fo_oilFrame:Show() end
     return true
 end
 
 function fo_wizardOil(debug)
-    return fo_applyBestOil(fo_WizardOils, debug)
+    return fo_applyWeaponCoating(fo_WizardOils, 16, debug)
 end
 
 function fo_manaOil(debug)
-    return fo_applyBestOil(fo_ManaOils, debug)
+    return fo_applyWeaponCoating(fo_ManaOils, 16, debug)
 end

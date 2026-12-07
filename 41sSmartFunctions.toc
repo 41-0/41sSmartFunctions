@@ -6,6 +6,7 @@ core.lua
 item.lua
 druid.lua
 hunter.lua
+rogue.lua
 paladin.lua
 _GUI.lua
 
