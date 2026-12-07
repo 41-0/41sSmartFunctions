@@ -840,3 +840,6 @@ Reads learned spell names from the English **Mounts** spellbook tab on each call
 
 
 For oil troubleshooting, use `/script fo_wizardOil(true)` or `/script fo_manaOil(true)`. This attempts normal application and prints detected oil names, eligibility checks, selected bag slot and targeting/application progress. Ordinary calls remain quiet. Selection does not require a positive stack count; some charged-item representations may report zero. Actual game errors remain relevant when an item-use request is rejected.
+
+
+`fo_cancelForm()` is Druid-only. It never recasts Paladin Auras, Hunter Aspects, or other classes' stances. Only a recognized, active Druid form is cancelled. With up to `FO_MAX_UNIT_AURAS` helpful buffs (default 32), it first cancels the buff matching that active form by exact name; otherwise, or if the buff cannot be found, it recasts the verified form spell. Direct buff cancellation can work when casting is prevented; the fallback is subject to normal casting restrictions.

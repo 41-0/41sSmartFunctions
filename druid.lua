@@ -136,72 +136,60 @@ function fo_castTreeForm()
 end
 
 
--- Function to return to Caster Form by cancelling any active shapebuff
-FO_DRUID_FORMS = { "Bear Form", "Cat Form", "Aquatic Form", "Travel Form", "Moonkin Form", "Tree of Life Form" }
+-- Druid-only caster-form return; other classes' stance bars include auras/aspects.
+FO_DRUID_FORMS = { "Bear Form", "Dire Bear Form", "Cat Form", "Aquatic Form", "Travel Form", "Moonkin Form", "Tree of Life Form", "Tree of Life" }
+local function fo_isDruidFormName(name)
+    if type(name) ~= "string" then return false end
+    local lower = string.lower(name)
+    for _, form in ipairs(FO_DRUID_FORMS) do
+        if lower == string.lower(form) then return true end
+    end
+    return false
+end
 
 function fo_cancelForm()
-    -- [1] Find the currently active shapeshift form index
-    local currentFormIndex = nil
+    local _, class = UnitClass("player")
+    if class ~= "DRUID" then return false end
+
+    local currentFormName
     for i = 1, GetNumShapeshiftForms() do
-        local _, _, active = GetShapeshiftFormInfo(i)
-        if active then
-            currentFormIndex = i
+        local texture, name, active = GetShapeshiftFormInfo(i)
+        if (active == 1 or active == true) and fo_isDruidFormName(name) then
+            currentFormName = name
             break
         end
     end
+    if not currentFormName then return false end
 
-    -- If no form is active, exit early
-    if not currentFormIndex then return false end
-
-    -- [2] Count current buffs (Limit: 32)
+    local limit = FO_MAX_UNIT_AURAS or 32
     local buffCount = 0
-    
-    -- GetPlayerBuff starts from 0
-    for i = 0, FO_MAX_UNIT_AURAS - 1 do
-        if GetPlayerBuff(i, "HELPFUL") ~= -1 then
-            buffCount = buffCount + 1
-        else
-            break
-        end
+    -- Inspect one extra entry so exactly 32 buffs still use cancellation.
+    for i = 0, limit do
+        local id = GetPlayerBuff(i, "HELPFUL")
+        if id == nil or id == -1 then break end
+        buffCount = buffCount + 1
     end
-
-    -- [3] Strategy A: If buff count < 32, use direct buff cancellation
-    if buffCount < FO_MAX_UNIT_AURAS then
-        -- GetPlayerBuff starts from 0
-        for i = 0, FO_MAX_UNIT_AURAS - 1 do
+    if buffCount <= limit then
+        for i = 0, buffCount - 1 do
             local id = GetPlayerBuff(i, "HELPFUL")
-            if id == -1 then break end
-
-            -- Safely scan tooltip to identify the form buff
-            local buffName = fo_scan(
-                function(scanner)
-                    scanner:SetPlayerBuff(id)
-                end,
-                function(scanner)
-                    local leftObj = _G["FoAuraScannerTextLeft1"]
-                    return leftObj and leftObj:GetText()
-                end
-            ) or ""
-
-            -- Compare name with form keywords
-            local nameLower = strlower(buffName)
-            for _, formName in pairs(FO_DRUID_FORMS) do
-                if strfind(nameLower, strlower(formName)) then
-                    CancelPlayerBuff(id)
-                    return true
-                end
+            if id == nil or id == -1 then break end
+            local buffName = fo_scan(function(scanner)
+                scanner:SetPlayerBuff(id)
+            end, function(scanner)
+                local font = getglobal("FoAuraScannerTextLeft1")
+                return font and font:GetText()
+            end)
+            if type(buffName) == "string" and fo_isDruidFormName(buffName)
+                and string.lower(buffName) == string.lower(currentFormName) then
+                CancelPlayerBuff(id)
+                return true
             end
         end
     end
 
-    -- [4] Strategy B: Fallback to casting the form spell
-    local _, formName = GetShapeshiftFormInfo(currentFormIndex)
-    if formName then
-        CastSpellByName(formName)
-        return true
-    end
-
-    return false
+    -- Only the already-verified active Druid form may be recast.
+    CastSpellByName(currentFormName)
+    return true
 end
 
 -- ==========================================================
