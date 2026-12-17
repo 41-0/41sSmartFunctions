@@ -1,9 +1,4 @@
--- ==========================================
--- 0. Configuration & Constants
--- ==========================================
-local WINDOW_WIDTH = 650 -- Three 210px snippet columns plus window margins
-local WINDOW_HEIGHT = 620
-local MAX_ITEMS_PER_COLUMN = 10 -- Max items before starting a new column
+local WINDOW_WIDTH, WINDOW_HEIGHT = 460, 400
 
 -- ==========================================
 -- 1. Initialization
@@ -139,9 +134,9 @@ ConfigFrame:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
 ConfigFrame:Hide()
 
 -- Header Title
-local title = ConfigFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+local title = ConfigFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 title:SetPoint("TOPLEFT", ConfigFrame, "TOPLEFT", 20, -15)
-title:SetText("41's Smart Functions Settings & Snippets")
+title:SetText("41's Smart Functions")
 
 -- Close Button
 local CloseBtn = CreateFrame("Button", nil, ConfigFrame, "UIPanelCloseButton")
@@ -157,144 +152,184 @@ end)
 MyBtn:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_LEFT")
     GameTooltip:SetText("41's Smart Functions")
-    GameTooltip:AddLine(isBagged() and "Left-click: settings. Ctrl-right-click: unbag." or "Left-click: settings. Drag: move anywhere.", 1, 1, 1)
+    GameTooltip:AddLine(isBagged() and "Left-click: open. Ctrl-right-click: unbag." or "Left-click: open. Drag: move anywhere.", 1, 1, 1)
     GameTooltip:Show()
 end)
 MyBtn:SetScript("OnLeave", function()
     GameTooltip:Hide()
 end)
 
--- ==========================================
--- 4. UI Component Factories & Auto-Layout
--- ==========================================
-local ClassPanels = {}
-local panelCounters = {}
-
--- Factory: Create a general description for the tab
-local function AddPanelDescription(panel, text)
-    local desc = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    desc:SetPoint("TOPLEFT", panel, "TOPLEFT", 20, -45) -- Positioned below the main title
-    desc:SetWidth(WINDOW_WIDTH - 40)
-    desc:SetJustifyH("LEFT")
-    desc:SetText(text)
+local function buildWindow()
+local panels, tabs, entries, rows = {}, {}, {}, {}
+local category, browsing, offset = "GLOBAL", true, 0
+local results, limit = {}, 0
+local function button(parent, text, x, y, w, click)
+    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    b:SetWidth(w); b:SetHeight(22)
+    b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
+    b:SetText(text); b:SetScript("OnClick", click)
+    return b
 end
-
-
--- Factory: Create a guide label right above the snippets list
-local function AddSnippetGuide(panel, text)
-    local guide = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    guide:SetPoint("TOPLEFT", panel, "TOPLEFT", 25, -180) -- Placed just above the first snippet
-    guide:SetTextColor(0.6, 0.6, 0.6)                     -- Dimmed color for visual hierarchy
-    guide:SetText(text)
+local function label(parent, x, y, text)
+    local l = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    l:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
+    l:SetText(text)
+    return l
 end
--- Factory: Create an EditBox with a Label
-local function AddApiToPanel(panel, xOffset, yOffset, functionText, labelText)
-    if labelText then
-        local st = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        st:SetPoint("TOPLEFT", panel, "TOPLEFT", xOffset, yOffset + 12)
-        st:SetText(labelText)
-    end
-    local bg = CreateFrame("Frame", nil, panel)
-    bg:SetWidth(180); bg:SetHeight(24)
-    bg:SetPoint("TOPLEFT", panel, "TOPLEFT", xOffset, yOffset)
-    bg:SetBackdrop({
-        bgFile = "Interface\\Buttons\\White8x8",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true,
-        tileSize = 16,
-        edgeSize = 12,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 }
-    })
-    bg:SetBackdropColor(0, 0, 0, 0.5)
-
-    local eb = CreateFrame("EditBox", nil, bg)
-    eb:SetWidth(170); eb:SetHeight(20); eb:SetPoint("CENTER", bg, "CENTER", 0, 0)
-    eb:SetFontObject("GameFontHighlightSmall")
-    eb:SetText(functionText)
-    eb:SetAutoFocus(false)
-    eb:SetScript("OnEditFocusGained", function() this:HighlightText() end)
-    eb:SetScript("OnEscapePressed", function()
-        this:ClearFocus()
-        ConfigFrame:Hide()
-    end)
-end
-
--- Auto-Layout: Add EditBox to the next available position
-local function AddApiAuto(panel, className, functionText, labelText)
-    local count = panelCounters[className] or 0
-    local col = math.floor(count / MAX_ITEMS_PER_COLUMN)
-    local row = math.mod(count, MAX_ITEMS_PER_COLUMN)
-
-    local x = 25 + (col * 210)
-    -- Starting from -140 to leave space for the guide label
-    local y = -210 - (row * 40)
-
-    AddApiToPanel(panel, x, y, functionText, labelText)
-    panelCounters[className] = count + 1
-end
-
--- Factory: Create a Container Panel for each Tab
-local function CreateClassPanel(className)
-    local f = CreateFrame("Frame", nil, ConfigFrame)
-    f:SetAllPoints(ConfigFrame)
-    f:Hide()
-    ClassPanels[className] = f
-    panelCounters[className] = 0
+local list = CreateFrame("Frame", nil, ConfigFrame)
+list:SetAllPoints(ConfigFrame)
+local function field(x,y,w)
+    local f = CreateFrame("EditBox", nil, list)
+    f:SetPoint("TOPLEFT",list,"TOPLEFT",x,-y)
+    f:SetWidth(w); f:SetHeight(26)
+    f:SetBackdrop({bgFile="Interface\\Buttons\\White8x8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
+        edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
+    f:SetBackdropColor(0,0,0,0.85)
+    f:SetBackdropBorderColor(.52,.46,.35,1)
+    f:SetFontObject("GameFontHighlightSmall")
+    f:SetTextInsets(8,8,0,0)
+    f:SetAutoFocus(false)
+    f:SetScript("OnEscapePressed",function() this:ClearFocus(); ConfigFrame:Hide() end)
+    f:SetScript("OnEnterPressed",function() this:ClearFocus() end)
+    f:SetScript("OnHide",function() this:ClearFocus() end)
     return f
 end
-
--- Factory: Create a Custom Tab Button (Fixed Width)
-local function CreateTabButton(id, text, className, xOffset)
-    local btn = CreateFrame("Button", "fo_CustomTab" .. id, ConfigFrame)
-    btn:SetWidth(60);  --Tab Button Width
-    btn:SetHeight(22); --Tab Button Height
-    btn:SetID(id)
-    btn:SetBackdrop({
-        bgFile = "Interface\\Buttons\\White8x8",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true,
-        tileSize = 16,
-        edgeSize = 12,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 }
-    })
-    btn:SetBackdropColor(0, 0, 0, 0.8)
-    btn:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
-
-    local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    fs:SetPoint("CENTER", btn, "CENTER", 0, 0)
-    fs:SetText(text)
-    btn.text = fs
-
-    btn:SetPoint("TOPLEFT", ConfigFrame, "BOTTOMLEFT", xOffset, 7) --Tab Button Offset
-    btn:SetScript("OnClick", function()
-        -- Reset all tabs and panels
-        for name, p in pairs(ClassPanels) do p:Hide() end
-        for i = 1, 6 do
-            local b = _G["fo_CustomTab" .. i]
-            if b then
-                b:SetBackdropColor(0, 0, 0, 0.8)
-                b:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
-                b.text:SetTextColor(1, 0.82, 0)
-            end
+label(list,20,83,"Search all")
+local search = field(83,75,290)
+button(list,"Clear",378,77,62,function() search:SetText(""); search:ClearFocus() end)
+local status = label(list,20,366,"")
+local empty = label(list,155,209,"No matching snippets")
+-- Vanilla EditBoxes can remain scrolled to the end after SetText.
+-- Use a measured, left-aligned label until the user selects a row.
+local function showPreview(f)
+    local line = f.preview
+    local code = f.entry.code
+    line:Show()
+    line:SetText(code)
+    if line:GetStringWidth() <= 406 then return end
+    local short = string.gsub(code, "^/script%s+", "")
+    line:SetText(short)
+    if line:GetStringWidth() <= 406 then return end
+    local n = string.len(short)
+    repeat
+        n = n - 1
+        line:SetText(string.sub(short, 1, n) .. "...")
+    until n <= 0 or line:GetStringWidth() <= 406
+end
+local pageSize = 6
+local previousPage, nextPage
+local function draw()
+    GameTooltip:Hide()
+    local count = table.getn(results)
+    offset = math.max(0,math.min(limit,offset))
+    if count == 0 then empty:Show() else empty:Hide() end
+    for i,f in ipairs(rows) do
+        local entry = results[offset*pageSize+i]
+        f:ClearFocus()
+        f.entry = entry
+        if entry then
+            f:SetText("")
+            f.caption:SetText(entry.desc)
+            showPreview(f)
+            f:Show()
+        else f:Hide() end
+    end
+    if offset > 0 then previousPage:Enable() else previousPage:Disable() end
+    if offset < limit then nextPage:Enable() else nextPage:Disable() end
+    status:SetText(count == 0 and "0 results" or
+        string.format("Page %d / %d     Click, then Ctrl+C to copy",offset+1,limit+1))
+end
+local function filter()
+    local q = strlower(search:GetText() or "")
+    results = {}
+    for _,e in ipairs(entries) do
+        if (q == "" and e.key == category) or (q ~= "" and string.find(e.index,q,1,true)) then
+            table.insert(results,e)
         end
-        -- Activate selected tab
-        ClassPanels[className]:Show()
-        this:SetBackdropColor(0.3, 0.3, 0.3, 1)
-        this:SetBackdropBorderColor(1, 1, 1, 1)
-        this.text:SetTextColor(1, 1, 1)
-        PlaySound("igCharacterInfoTab")
+    end
+    offset,limit = 0,math.max(0,math.ceil(table.getn(results)/pageSize)-1)
+    for _,b in ipairs(tabs) do
+        local active = b.key == category and (not browsing or q == "")
+        if active then b:LockHighlight() else b:UnlockHighlight() end
+    end
+    draw()
+end
+search:SetScript("OnTextChanged",filter)
+local function wheel() offset = offset - arg1; draw() end
+list:EnableMouseWheel(true)
+list:SetScript("OnMouseWheel",wheel)
+previousPage = button(list,"Prev",323,360,57,function() offset=offset-1; draw() end)
+nextPage = button(list,"Next",383,360,57,function() offset=offset+1; draw() end)
+for i=1,pageSize do
+    local f = field(18,120+42*(i-1),424)
+    f:SetHeight(24)
+    f.caption = label(f,5,-13,"")
+    f.caption:SetJustifyH("LEFT")
+    local preview = f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    preview:SetPoint("LEFT",f,"LEFT",8,0)
+    preview:SetJustifyH("LEFT")
+    f.preview = preview
+    f:SetScript("OnEditFocusGained",function()
+        this.preview:Hide()
+        if this.entry then this:SetText(this.entry.code) end
+        this:HighlightText()
     end)
-    return btn
+    f:SetScript("OnMouseUp",function() this:HighlightText() end)
+    f:SetScript("OnEditFocusLost",function()
+        this:SetText("")
+        this.preview:Show()
+    end)
+    f:SetScript("OnEnter",function()
+        local e = this.entry
+        if not e then return end
+        GameTooltip:SetOwner(this,"ANCHOR_RIGHT")
+        GameTooltip:SetText(e.key.."  |  "..e.desc)
+        GameTooltip:AddLine(e.code,1,1,1,true)
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    table.insert(rows,f)
+end
+local function AddApiAuto(panel,key,code,desc)
+    table.insert(entries,{key=key,code=code,desc=desc,index=strlower(key.." "..code.." "..desc)})
+end
+local function CreateClassPanel(key)
+    local p = CreateFrame("Frame",nil,ConfigFrame)
+    p:SetWidth(460); p:SetHeight(315)
+    p:SetPoint("TOPLEFT",ConfigFrame,"TOPLEFT",0,-75)
+    p:Hide(); panels[key]=p
+    return p
+end
+local function AddPanelDescription(p,text)
+    local d = label(p,23,14,text)
+    d:SetWidth(414); d:SetJustifyH("LEFT")
+end
+local settings, snippets
+local function selectView(mode,key)
+    browsing,category = mode,key
+    for _,p in pairs(panels) do p:Hide() end
+    for i,b in ipairs(tabs) do
+        if browsing or i<=3 then b:Show() else b:Hide() end
+    end
+    search:ClearFocus(); search:SetText("")
+    if browsing then
+        snippets:Disable(); settings:Enable(); list:Show()
+    else
+        settings:Disable(); snippets:Enable(); list:Hide()
+        panels[category]:Show()
+    end
+    filter()
+end
+settings=button(ConfigFrame,"Settings",17,-16,105,function()
+    if category=="HUNTER" or category=="PALADIN" or category=="ROGUE" then category="GLOBAL" end
+    selectView(false,category)
+end)
+snippets=button(ConfigFrame,"Snippets",123,-16,105,function() selectView(true,category) end)
+local function CreateTabButton(id,text,key)
+    local b=button(ConfigFrame,text,18+(id-1)*71,44,69,function() selectView(browsing,key) end)
+    b.key=key; table.insert(tabs,b)
 end
 
--- ==========================================
--- 5. Content Setup
--- ==========================================
-
-
--- ==========================================
--- Global Tab
--- ==========================================
 local GlobalPanel = CreateClassPanel("GLOBAL")
 CreateTabButton(1, "Global", "GLOBAL", 15)
 
@@ -323,7 +358,7 @@ end)
 local dismountCheckboxes = {}
 local function DismountCheckbox(name, key, label, y)
     local checkbox = CreateFrame("CheckButton", name, GlobalPanel, "UICheckButtonTemplate")
-    checkbox:SetPoint("TOPLEFT", GlobalPanel, "TOPLEFT", 230, y)
+    checkbox:SetPoint("TOPLEFT", GlobalPanel, "TOPLEFT", 20, y - 43)
     getglobal(name .. "Text"):SetText(label)
     checkbox:SetChecked(fo_GetSettings()[key] ~= false)
     checkbox:SetScript("OnClick", function()
@@ -336,11 +371,10 @@ DismountCheckbox("FoDismountTravelForm", "dismountTravelForm", "Dismount: includ
 DismountCheckbox("FoDismountAquaticForm", "dismountAquaticForm", "Dismount: include Aquatic Form", -94)
 DismountCheckbox("FoDismountGhostWolf", "dismountGhostWolf", "Dismount: include Ghost Wolf", -118)
 
-AddSnippetGuide(GlobalPanel, "--- Copy from here and paste into your macro (change arguments) ---")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Renew')", "Targets Mouseover > Target > Self")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Renew', 's')", "Force self cast")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_cast('Moonfire', 'm')", "Enable mouseover on enemy")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_castDual('Rejuvenation', 'Moonfire',)", "Helpful/Harmful. 'm','s' still works")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_castDual('Rejuvenation', 'Moonfire')", "Helpful/Harmful. 'm','s' still works")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_aura('moonfire')", "Aura Checker (same rule as fo_cast)")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_auraUnit('Faerie Fire', 'targettarget')", "Aura Checker (Manual Target)")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_playerAuraTimeLeft(\"Tiger's Fury\", 2)", "Checks aura's remaining seconds")
@@ -356,7 +390,7 @@ AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_startStealth()", "Spammable Stealt
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_petAttack()", "Pet attack: avoid breaking CC")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_petAutoCast('Growl', 'on')", "Pet autocast: on / off / toggle")
 AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_toggleFind()", "Cycle learned Find tracking")
-AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_break()", "Stpos all (BUT CHANNELING) action")
+AddApiAuto(GlobalPanel, "GLOBAL", "/script fo_break()", "Stop actions except channeling")
 
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_hasSpell('swiftmend')", "True if the spell is in your spellbook")
 AddApiAuto(GlobalPanel, "GLOBAL", "fo_isCombat()", "Combat check on smart target")
@@ -388,7 +422,7 @@ recoveryLabels[2] = "2: Conserve leaning"
 local recoverySliders = {}
 local function RecoverySlider(name, key, title, x)
     local slider = CreateFrame("Slider", name, ItemPanel, "OptionsSliderTemplate")
-    slider:SetPoint("TOPLEFT", ItemPanel, "TOPLEFT", x, -90)
+    slider:SetPoint("TOPLEFT", ItemPanel, "TOPLEFT", x, -105)
     slider:SetWidth(190); slider:SetHeight(16)
     slider:SetMinMaxValues(1, 5); slider:SetValueStep(1)
     getglobal(name .. "Low"):SetText("Conserve")
@@ -416,7 +450,7 @@ RecoverySlider("FoFoodPrioritySlider", "foodPriority", "Food (HP)", 25)
 RecoverySlider("FoDrinkPrioritySlider", "drinkPriority", "Drink (Mana)", 235)
 local function RecoveryCheckbox(name, key, label, y)
     local checkbox = CreateFrame("CheckButton", name, ItemPanel, "UICheckButtonTemplate")
-    checkbox:SetPoint("TOPLEFT", ItemPanel, "TOPLEFT", 25, y)
+    checkbox:SetPoint("TOPLEFT", ItemPanel, "TOPLEFT", 25, y - 35)
     getglobal(name .. "Text"):SetText(label)
     checkbox:SetChecked(fo_GetRecoverySettings()[key] ~= false)
     checkbox:SetScript("OnClick", function()
@@ -432,7 +466,6 @@ local function RefreshRecoveryControls()
     recoveryBuffFood:SetChecked(fo_GetRecoverySettings().recoveryAvoidBuffFood ~= false)
 end
 
-AddSnippetGuide(ItemPanel, "--- Copy from here and paste into your macro (change arguments) ---")
 AddApiAuto(ItemPanel, "ITEM", "/script fo_item('name')", "Uses the item by name.")
 AddApiAuto(ItemPanel, "ITEM", "fo_itemCD('name')", "Item Cooldown Checker (Self only)")
 AddApiAuto(ItemPanel, "ITEM", "/script fo_food()", "Smart Eat")
@@ -514,7 +547,7 @@ end)
 local Dru_SaveRageWhenFR_CB = CreateFrame("CheckButton", "fo_CB_Druid_SaveRageWhenFR", DruidPanel,
     "UICheckButtonTemplate")
 Dru_SaveRageWhenFR_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 20, -145)
-_G[Dru_SaveRageWhenFR_CB:GetName() .. "Text"]:SetText("Save rage while FrenziedRegen")
+_G[Dru_SaveRageWhenFR_CB:GetName() .. "Text"]:SetText("Save rage during FR")
 Dru_SaveRageWhenFR_CB:SetChecked(fo_GetSettings().preventRageWasteDuringFR)
 Dru_SaveRageWhenFR_CB:SetScript("OnClick",
     function() fo_GetSettings().preventRageWasteDuringFR = this:GetChecked() and true or false end)
@@ -529,7 +562,7 @@ end)
 
 -- Checkbox: Bear Lock
 local Dru_BearLock_CB = CreateFrame("CheckButton", "fo_CB_Druid_BearLock", DruidPanel, "UICheckButtonTemplate")
-Dru_BearLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 220, -70)
+Dru_BearLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 246, -70)
 _G[Dru_BearLock_CB:GetName() .. "Text"]:SetText("Lock Bear Form")
 Dru_BearLock_CB:SetChecked(fo_GetSettings().lockBearForm)
 Dru_BearLock_CB:SetScript("OnClick", function() fo_GetSettings().lockBearForm = this:GetChecked() and true or false end)
@@ -545,7 +578,7 @@ end)
 
 -- Checkbox: Cat Lock
 local Dru_CatLock_CB = CreateFrame("CheckButton", "fo_CB_Druid_CatLock", DruidPanel, "UICheckButtonTemplate")
-Dru_CatLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 220, -95)
+Dru_CatLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 246, -95)
 _G[Dru_CatLock_CB:GetName() .. "Text"]:SetText("Lock Cat Form")
 Dru_CatLock_CB:SetChecked(fo_GetSettings().lockCatForm)
 Dru_CatLock_CB:SetScript("OnClick", function() fo_GetSettings().lockCatForm = this:GetChecked() and true or false end)
@@ -560,7 +593,7 @@ end)
 
 -- Checkbox: Moonkin Lock
 local Dru_MoonkinLock_CB = CreateFrame("CheckButton", "fo_CB_Druid_MoonkinLock", DruidPanel, "UICheckButtonTemplate")
-Dru_MoonkinLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 220, -120)
+Dru_MoonkinLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 246, -120)
 _G[Dru_MoonkinLock_CB:GetName() .. "Text"]:SetText("Lock Moonkin Form")
 Dru_MoonkinLock_CB:SetChecked(fo_GetSettings().lockMoonkinForm)
 Dru_MoonkinLock_CB:SetScript("OnClick", function() fo_GetSettings().lockMoonkinForm = this:GetChecked() and true or false end)
@@ -575,7 +608,7 @@ end)
 
 -- Checkbox: Tree Lock
 local Dru_TreeLock_CB = CreateFrame("CheckButton", "fo_CB_Druid_TreeLock", DruidPanel, "UICheckButtonTemplate")
-Dru_TreeLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 220, -145)
+Dru_TreeLock_CB:SetPoint("TOPLEFT", DruidPanel, "TOPLEFT", 246, -145)
 _G[Dru_TreeLock_CB:GetName() .. "Text"]:SetText("Lock Tree Form")
 Dru_TreeLock_CB:SetChecked(fo_GetSettings().lockTreeForm)
 Dru_TreeLock_CB:SetScript("OnClick", function() fo_GetSettings().lockTreeForm = this:GetChecked() and true or false end)
@@ -589,7 +622,6 @@ Dru_TreeLock_CB:SetScript("OnLeave", function()
 end)
 
 -- Automated List
-AddSnippetGuide(DruidPanel, "--- Easily create a smart macro by pasting one line per form ---")
 AddApiAuto(DruidPanel, "DRUID", "/script fo_bear('maul')", "Cast spell if Bear form")
 AddApiAuto(DruidPanel, "DRUID", "/script fo_cat('claw')", "Cast spell if Cat form")
 AddApiAuto(DruidPanel, "DRUID", "/script fo_moonkin('thorns', 'Wrath')", "Cast spell if Moonkin form")
@@ -603,9 +635,13 @@ AddApiAuto(DruidPanel, "DRUID", "/script fo_castMoonkinForm()", "Spammable Moonk
 AddApiAuto(DruidPanel, "DRUID", "/script fo_castTreeForm()", "Spammable Tree Form")
 AddApiAuto(DruidPanel, "DRUID", "/script fo_cancelForm()", "Cancels All Forms")
 
-AddApiAuto(DruidPanel, "DRUID",
-    "fo_isBear() fo_isCat() fo_isTravel() fo_isAqua() fo_isMoonkin() fo_isTree() fo_isCaster()",
-    "Returns true if in respective form")
+AddApiAuto(DruidPanel, "DRUID", "fo_isBear()", "Check current Druid form")
+AddApiAuto(DruidPanel, "DRUID", "fo_isCat()", "Check current Druid form")
+AddApiAuto(DruidPanel, "DRUID", "fo_isTravel()", "Check current Druid form")
+AddApiAuto(DruidPanel, "DRUID", "fo_isAqua()", "Check current Druid form")
+AddApiAuto(DruidPanel, "DRUID", "fo_isMoonkin()", "Check current Druid form")
+AddApiAuto(DruidPanel, "DRUID", "fo_isTree()", "Check current Druid form")
+AddApiAuto(DruidPanel, "DRUID", "fo_isCaster()", "Check current Druid form")
 AddApiAuto(DruidPanel, "DRUID", "fo_isFrenziedRegen()", "True during Frenzied Regeneration")
 
 
@@ -618,7 +654,6 @@ CreateTabButton(4, "Hunter", "HUNTER", 195)
 
 AddPanelDescription(HunterPanel,
     "Macro helpers for Hunters.\nCheck your active pet's Focus before using a pet ability.")
-AddSnippetGuide(HunterPanel, "--- Use this condition inside a macro ---")
 AddApiAuto(HunterPanel, "HUNTER", "fo_hunterPetFocus('>=50')", "True if your pet has at least 50 Focus")
 AddApiAuto(HunterPanel, "HUNTER", "fo_isAspectActive()", "Any listed Aspect on yourself")
 AddApiAuto(HunterPanel, "HUNTER", "fo_isAspectActive('hawk')", "Aspect of the Hawk on yourself")
@@ -633,7 +668,6 @@ local PaladinPanel = CreateClassPanel("PALADIN")
 CreateTabButton(5, "Paladin", "PALADIN", 255)
 AddPanelDescription(PaladinPanel,
     "Blessings follow Smart Targeting; Seals always check yourself.\nUse a short name such as 'might' or 'wisdom'; omit it to check any listed aura.")
-AddSnippetGuide(PaladinPanel, "--- Blessings: regular / Greater / either; Seals: self only ---")
 AddApiAuto(PaladinPanel, "PALADIN", "fo_isRegularBlessingActive()", "Any regular Blessing on smart target")
 AddApiAuto(PaladinPanel, "PALADIN", "fo_isGreaterBlessingActive()", "Any Greater Blessing on smart target")
 AddApiAuto(PaladinPanel, "PALADIN", "fo_isBlessingActive()", "Any regular or Greater Blessing")
@@ -657,7 +691,6 @@ local RoguePanel = CreateClassPanel("ROGUE")
 CreateTabButton(6, "Rogue", "ROGUE", 315)
 AddPanelDescription(RoguePanel,
     "Apply the highest usable poison rank in your bags.\nLeft click: main hand. Right click: off hand. Keyboard: main hand.")
-AddSnippetGuide(RoguePanel, "--- Right-click support requires the action bar to preserve the click button ---")
 AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('instant')", "Instant Poison: left MH / right OH")
 AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('deadly')", "Deadly Poison: left MH / right OH")
 AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('crippling')", "Crippling Poison: left MH / right OH")
@@ -672,19 +705,6 @@ AddApiAuto(RoguePanel, "ROGUE", "/script fo_poison('Custom Poison Name')", "Cust
 -- ==========================================
 -- 6. Events & Launch
 -- ==========================================
--- Initial Tab Setup
-local firstTab = _G["fo_CustomTab1"]
-if firstTab then
-    local oldThis = this
-    this = firstTab
-    firstTab:GetScript("OnClick")()
-    this = oldThis
-end
-
-
-
--- Sync data and UI after login
--- Sync function to be called anytime
 function fo_SyncUI()
     for key, checkbox in pairs(dismountCheckboxes) do
         checkbox:SetChecked(fo_GetSettings()[key] ~= false)
@@ -701,11 +721,18 @@ function fo_SyncUI()
     if Dru_TreeLock_CB then Dru_TreeLock_CB:SetChecked(fo_GetSettings().lockTreeForm) end
 end
 
+    selectView(true,"GLOBAL")
+end
+local built = false
+ConfigFrame:SetScript("OnShow",function()
+    if not built then buildWindow(); built=true end
+    fo_SyncUI()
+end)
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_ENTERING_WORLD")
 loader:SetScript("OnEvent", function()
     -- Sync UI state as a safety measure on login
-    fo_SyncUI()
+    if built then fo_SyncUI() end
 
     registerWithButtonBag()
     place()

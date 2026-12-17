@@ -433,60 +433,75 @@ local function _CheckAuraStacks(stacks, condition)
     return false
 end
 
--- @param spellName: The pure name of the spell or a texture path segment.
--- @param unit: A valid WoW UnitID (e.g., "player", "target").
-local function _CheckAuraByName(spellName, unit, condition)
-    if not spellName or spellName == "" then return false end
+-- Only player tooltip names are reused. Read textures and stacks live.
+local playerNames = { {}, {} }
+local namesExpire = 0
+local function readAuraName()
+    local line = _G["FoAuraScannerTextLeft1"]
+    local name = line and line:GetText()
+    if name and name ~= "" then return strlower(name) end
+end
+
+local function auraMatches(texture, name, query)
+    return name == query or string.find(texture, query, 1, true)
+end
+
+local function matchesAny(texture, name, query)
+    if query then return auraMatches(texture, name, query) end
+    -- Preserve the original texture substring and exact tooltip comparisons.
+    return auraMatches(texture, name, "stealth")
+        or auraMatches(texture, name, "shadowmeld")
+        or auraMatches(texture, name, "prowl")
+        or auraMatches(texture, name, "ability_stealth")
+        or auraMatches(texture, name, "ability_ambush")
+end
+
+local function scanAuras(unit, query, condition)
     if not unit or not UnitExists(unit) then return false end
-
-    local searchName = strlower(spellName)
-    local types = { "HELPFUL", "HARMFUL" }
-
-    for _, auraType in pairs(types) do
+    local player = unit == "player"
+    local now = player and GetTime()
+    if player and now >= namesExpire then
+        namesExpire = now + 1
+        for kind = 1, 2 do
+            for _, entry in pairs(playerNames[kind]) do entry.name = nil end
+        end
+    end
+    for kind = 1, 2 do
+        local getAura = kind == 1 and UnitBuff or UnitDebuff
+        local slots = player and playerNames[kind]
         for i = 1, FO_MAX_UNIT_AURAS do
-            local texture, stacks
-
-            if auraType == "HELPFUL" then
-                texture, stacks = UnitBuff(unit, i)
-            else
-                texture, stacks = UnitDebuff(unit, i)
-            end
-
+            local texture, stacks = getAura(unit, i)
             if not texture then break end
-
-            -- First try matching the texture path.
-            if string.find(strlower(texture), searchName, 1, true)
-                and _CheckAuraStacks(stacks, condition) then
-                return true
-            end
-
-            -- Fall back to matching the tooltip name.
-            local isMatch = fo_scan(
-                function(scanner)
-                    if auraType == "HELPFUL" then
-                        scanner:SetUnitBuff(unit, i)
-                    else
-                        scanner:SetUnitDebuff(unit, i)
-                    end
-                end,
-                function(scanner)
-                    local textLeft1 = _G["FoAuraScannerTextLeft1"]
-                    local tooltipText = textLeft1 and textLeft1:GetText()
-
-                    return tooltipText
-                        and strlower(tooltipText) == searchName
+            if _CheckAuraStacks(stacks, condition) then
+                local entry = slots and slots[i]
+                if slots and not entry then
+                    entry = {}
+                    slots[i] = entry
                 end
-            )
-
-            if isMatch and _CheckAuraStacks(stacks, condition) then
-                return true
+                if entry and entry.texture ~= texture then
+                    entry.texture, entry.lower, entry.name = texture, strlower(texture), nil
+                end
+                local lower = entry and entry.lower or strlower(texture)
+                local name = entry and entry.name
+                if matchesAny(lower, name, query) then return true end
+                if not name then
+                    name = fo_scan(function(scanner)
+                        if kind == 1 then scanner:SetUnitBuff(unit, i)
+                        else scanner:SetUnitDebuff(unit, i) end
+                    end, readAuraName)
+                    if entry then entry.name = name end
+                    if name and matchesAny("", name, query) then return true end
+                end
             end
         end
     end
-
     return false
 end
 
+local function _CheckAuraByName(spellName, unit, condition)
+    if not spellName or spellName == "" then return false end
+    return scanAuras(unit, strlower(spellName), condition)
+end
 
 -- Smart Aura Check
 -- @param spellName: e.g., "Moonfire(Rank 1)" or "Moonfire"
@@ -681,71 +696,44 @@ end
 -- ==========================================================
 -- Returns true ONLY if the spell is on a real cooldown (longer than the GCD).
 -- Useful for skipping spells that are not ready yet.
-function fo_CD(spellName)
-    local searchName = string.lower(spellName)
-
-    -- Scan the spellbook for the specified spell
-    for i = 1, FO_MAX_SPELLBOOK_SLOTS do
-        local name = GetSpellName(i, "spell")
-        if not name then break end
-
-        if string.lower(name) == searchName then
-            local _, duration = GetSpellCooldown(i, "spell")
-            return (duration or 0) > 1.5
-        end
-    end
-
-    -- Return false if the spell doesn't exist (cannot be on cooldown)
-    return false
-end
-
-
-
--- ==========================================================
--- Spellbook Checker
--- ==========================================================
-
--- Returns true if the spell is found in the player's spellbook.
--- Useful for talent-based logic or class-specific checks.
-function fo_hasSpell(spellName)
-    local sName = string.lower(spellName)
-
-    for i = 1, FO_MAX_SPELLBOOK_SLOTS do
-        local name = GetSpellName(i, "spell")
-        if not name then break end
-    
-        if string.lower(name) == sName then
-            return true
-        end
-    end
-    
-    return false
-end
-
--- Max Rank Finder
--- Scans the player's spellbook to find the highest available rank of a spell
-function fo_getMaxRank(spellName)
-    local targetName = string.lower(spellName)
-    local maxRank = 0
-
-    for i = 1, FO_MAX_SPELLBOOK_SLOTS do
-        local name, rank = GetSpellName(i, "spell")
-        if not name then break end
-
-        if string.lower(name) == targetName and rank then
-            local _, _, rankNumber = string.find(rank, "(%d+)")
-            if rankNumber then
-                local numericRank = tonumber(rankNumber)
-                if numericRank and numericRank > maxRank then
-                    maxRank = numericRank
-                end
+-- Build the index lazily, never inside spellbook change events.
+local spellSlots, spellRanks
+local function spellKey(spellName)
+    if not spellSlots then
+        local slots, ranks = {}, {}
+        for i = 1, FO_MAX_SPELLBOOK_SLOTS do
+            local name, rank = GetSpellName(i, "spell")
+            if not name then break end
+            local key = string.lower(name)
+            slots[key] = slots[key] or i
+            if rank then
+                local _, _, number = string.find(rank, "(%d+)")
+                local n = tonumber(number)
+                if n and n > (ranks[key] or 1) then ranks[key] = n end
             end
         end
+        if next(slots) then spellSlots, spellRanks = slots, ranks end
+        return string.lower(spellName), slots, ranks
     end
-
-    return maxRank > 0 and maxRank or 1
+    return string.lower(spellName), spellSlots, spellRanks
 end
 
+function fo_CD(spellName)
+    local key, slots = spellKey(spellName)
+    if not slots[key] then return false end
+    local _, duration = GetSpellCooldown(slots[key], "spell")
+    return (duration or 0) > 1.5
+end
+
+function fo_hasSpell(spellName)
+    local key, slots = spellKey(spellName)
+    return slots[key] ~= nil
+end
+
+function fo_getMaxRank(spellName)
+    local key, slots, ranks = spellKey(spellName)
+    return ranks[key] or 1
+end
 
 -- ==========================================================
 -- Combat Utilities
@@ -756,7 +744,9 @@ local fo_attackSlot = nil       -- Cached slot for Attack
 local fo_shootSlot = nil        -- Cached slot for Shoot (Wand)
 
 -- Update the cache for action bar slots to avoid 120-loop every frame
+local attackRetry = 0
 function fo_UpdateActionCache()
+    attackRetry = GetTime() + 0.5
     fo_attackSlot = nil
     fo_shootSlot = nil
 
@@ -838,12 +828,7 @@ end
 -- Returns true if the player is Stealthed or Shadowmelded.
 -- Uses both name and texture checks for maximum reliability in Vanilla 1.12.
 function fo_isStealth()
-    -- Check common stealth/shadowmeld names and textures
-    return fo_auraSelf("Stealth")
-        or fo_auraSelf("Shadowmeld")
-        or fo_auraSelf("Prowl")
-        or fo_auraSelf("Ability_Stealth")
-        or fo_auraSelf("Ability_Ambush")
+    return scanAuras("player")
 end
 
 -- Spamsafe stealth entry with Form-awareness for Druids.
@@ -863,7 +848,8 @@ end
 
 -- Main function to check if Melee Attack is active (Two-tier detection)
 function fo_isAttacking()
-    if not fo_attackSlot or not IsAttackAction(fo_attackSlot) then
+    if (fo_attackSlot and not IsAttackAction(fo_attackSlot))
+        or (not fo_attackSlot and GetTime() >= attackRetry) then
         fo_UpdateActionCache()
     end
     if fo_attackSlot then
@@ -877,12 +863,8 @@ end
 -- Starts auto-attack without toggling off.
 -- Does not break Stealth/Shadowmeld unless 'force' is provided.
 function fo_startAttack(force)
-    -- Logic: Attack only if not stealthed, OR if force is requested.
-    if not fo_isStealth() or force then
-        if not fo_isAttacking() then
-            AttackTarget()
-        end
-    end
+    if fo_isAttacking() then return end
+    if force or not fo_isStealth() then AttackTarget() end
 end
 
 -- Main function to check if Auto-Shoot/Wand is active (Cache-based)
@@ -958,6 +940,8 @@ end
 
 local FO_EVENT_HANDLER = CreateFrame("Frame")
 
+FO_EVENT_HANDLER:RegisterEvent("PLAYER_AURAS_CHANGED")
+FO_EVENT_HANDLER:RegisterEvent("SPELLS_CHANGED")
 -- [1] Utility Events
 FO_EVENT_HANDLER:RegisterEvent("START_AUTOREPEAT_SPELL")
 FO_EVENT_HANDLER:RegisterEvent("STOP_AUTOREPEAT_SPELL")
@@ -973,6 +957,11 @@ FO_EVENT_HANDLER:RegisterEvent("UNIT_INVENTORY_CHANGED")
 -- FO_EVENT_HANDLER:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
 
 FO_EVENT_HANDLER:SetScript("OnEvent", function()
+    if event == "PLAYER_AURAS_CHANGED" then namesExpire = 0; return end
+    if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
+        spellSlots, spellRanks = nil, nil
+        namesExpire = 0
+    end
     -- DEBUGG
     -- DEFAULT_CHAT_FRAME:AddMessage("DEBUG: Event received: " .. tostring(event))
 

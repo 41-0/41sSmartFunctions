@@ -2,6 +2,8 @@
 
 **The Essential Macro Script Library for TWoW**
 
+**Settings and snippets** — Left-click the minimap icon. Search across categories or select a tab to reset the search. Browse six labeled snippets per page with the wheel or Prev/Next. The gray tab above the window is active. Hover for details; click and press Ctrl+C to copy. Settings are under Global, Item and Druid.
+
 > [!IMPORTANT]
 > [SuperWoW](https://github.com/pepopo978/SuperwowInstallation) is required for this addon to function.<BR>
 > This AddOn is compatible with the English Client ONLY. Spell names and aura checks are hardcoded in English.<BR>

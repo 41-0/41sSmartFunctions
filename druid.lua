@@ -80,15 +80,7 @@ end
 -- Spammable Shapeshift Script
 -- ==========================================================
 local function GetBestBearForm()
-    for i = 1, FO_MAX_SPELLBOOK_SLOTS do
-        local name = GetSpellName(i, "spell")
-        if not name then break end
-
-        if name == "Dire Bear Form" then
-            return "Dire Bear Form"
-        end
-    end
-
+    if fo_hasSpell("Dire Bear Form") then return "Dire Bear Form" end
     return "Bear Form"
 end
 
@@ -242,7 +234,7 @@ end
 -- DRUID Status
 -- ==========================================================
 function fo_isFrenziedRegen()
-    return fo_aura('Frenzied Regeneration', 's')
+    return fo_auraSelf('Frenzied Regeneration')
 end
 
 -- ==========================================================
@@ -349,7 +341,8 @@ function fo_druidFilter(spellName)
         end
 
         -- [PRE-STEP] Frenzied Regeneration Safety Check
-        if fo_isFrenziedRegen() and fo_GetSettings().rageSpells and fo_GetSettings().rageSpells[baseName] then
+        local rageSpells = fo_GetSettings().rageSpells
+        if rageSpells and rageSpells[baseName] and fo_isFrenziedRegen() then
             local threshold = fo_GetSettings().frenziedRegenThreshold or 0
             local condition = string.format("p<%d", threshold)
             if fo_RS(condition, 's') then
